@@ -302,6 +302,7 @@ def _fallback_enhancement(mfp_item: dict, recommendation: dict) -> dict:
             ],
         },
     }
+    return response
 
 
 def _extract_product_keywords(product_name: str, mfp_name: str) -> list[str]:
@@ -438,7 +439,8 @@ def generate_enhancement(
                 for record in records:
                     import json
                     payload = json.loads(record["payload_json"])
-                    if payload.get("product_name") == recommendation["product_name"]:
+                    # Older fallback runs could be saved without any guidance; ignore them.
+                    if payload.get("enhancement") and payload.get("product_name") == recommendation["product_name"]:
                         payload["cached"] = True
                         payload["persisted"] = True
                         payload["elapsed_seconds"] = round(time.time() - start, 1)
