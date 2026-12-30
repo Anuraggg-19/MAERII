@@ -173,6 +173,39 @@ To disable the assistant, set `ASSISTANT_ENABLED=false` and restart. Its launche
 | [Implementation specification](docs/CHATBOT_IMPLEMENTATION_SPECIFICATION.md) | Requirements, architecture, and implementation details |
 | [Local model runbook](docs/LOCAL_GPT_OSS_RUNBOOK.md) | Separate primary-workflow local-model setup |
 
+## Expert Knowledge Module (TEKAIM, in development)
+
+Collects knowledge from tribal experts, with consent and human review. It is off by default. Accounts and roles are available now; the screens and questionnaire follow.
+
+Add to the root `.env`, then restart the server:
+
+```dotenv
+TEKAIM_ENABLED=true
+TEKAIM_SECURE_COOKIE=false   # must be true when served over HTTPS
+```
+
+Create the first administrator (prompts for a password; Neo4j must be reachable):
+
+```bash
+python scripts/create_tekaim_admin.py your-username
+```
+
+Roles are `expert`, `coordinator`, `reviewer` and `admin`. Records use only `Tekaim*` labels in Neo4j, so existing materials and saved results are not modified.
+
+Run its tests without a database:
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest tests/tekaim -q
+```
+
+To also run the storage tests against real Neo4j, start a disposable local one and set `TEKAIM_TEST_NEO4J_URI`. These tests delete data, so they refuse any address that is not on this computer.
+
+```bash
+docker run -d --rm --name maerii-test-neo4j -p 127.0.0.1:7688:7687 -e NEO4J_AUTH=neo4j/test-only-pass neo4j:5-community
+TEKAIM_TEST_NEO4J_URI=bolt://127.0.0.1:7688 python -m pytest tests/tekaim -q
+```
+
 ## Project Structure
 
 ```

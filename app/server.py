@@ -56,6 +56,10 @@ from app.assistant.router import router as assistant_router, AssistantContextMid
 app.include_router(assistant_router)
 app.add_middleware(AssistantContextMiddleware)
 
+# Expert knowledge module (TEKAIM); disabled unless TEKAIM_ENABLED=true.
+from app.tekaim.router import router as tekaim_router
+app.include_router(tekaim_router)
+
 
 @app.get("/api/health/local-llm")
 def api_local_llm_health():
