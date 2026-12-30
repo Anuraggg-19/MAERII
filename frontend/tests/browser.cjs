@@ -1,0 +1,192 @@
+// End-to-end check of the built website. Run `npm run build` first.
+// PYTHON selects the interpreter; CHROMIUM_PATH selects an installed browser.
+const { spawn } = require("node:child_process");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const { AxeBuilder } = require("@axe-core/playwright");
+
+const root = path.resolve(__dirname, "../..");
+const shots = path.resolve(__dirname, "../test-results");
+const port = 8765;
+const url = `http://127.0.0.1:${port}/`;
+const password = "browser-test-pass";
+
+async function main() {
+  fs.mkdirSync(shots, { recursive: true });
+  const server = spawn(
+    process.env.PYTHON || "python",
+    ["-B", "tests/tekaim/browser_server.py", String(port)],
+    { cwd: root, stdio: "inherit" },
+  );
+  let browser;
+  try {
+    for (let i = 0; ; i++) {
+      if (
+        await fetch(url + "api/tekaim/status").then(
+          (r) => r.ok,
+          () => false,
+        )
+      )
+        break;
+      if (i > 60 || server.exitCode !== null)
+        throw new Error("Test server did not start");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH || undefined,
+    });
+    const problems = [];
+    async function open(viewport = { width: 1280, height: 900 }) {
+      const context = await browser.newContext({ viewport });
+      const page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      page.on("pageerror", (e) => problems.push(e.message));
+      await page.goto(url + "#experts");
+      return page;
+    }
+    async function login(page, username, secret = password) {
+      await page.getByLabel("Username").fill(username);
+      await page.getByLabel("Password").fill(secret);
+      await page.getByRole("button", { name: "Log in" }).click();
+    }
+    async function check(page, name) {
+      // Judge resting colours, not a hover or a fade in progress.
+      await page.mouse.move(0, 0);
+      await page.evaluate(() =>
+        Promise.all(
+          document.getAnimations().map((a) => a.finished.catch(() => {})),
+        ),
+      );
+      await page.screenshot({
+        path: path.join(shots, name + ".png"),
+        fullPage: true,
+      });
+      const wide = await page.evaluate(() => {
+        const main = document.querySelector(".main-content");
+        return main.scrollWidth - main.clientWidth;
+      });
+      assert.ok(wide <= 1, `${name}: page scrolls sideways by ${wide}px`);
+      const axe = await new AxeBuilder({ page })
+        .include(".main-content")
+        .analyze();
+      const serious = axe.violations
+        .filter((v) => ["serious", "critical"].includes(v.impact))
+        .map(
+          (v) =>
+            `${v.id}: ${v.nodes.map((n) => n.target + " " + (n.any[0]?.message || "")).join("; ")}`,
+        );
+      assert.deepEqual(serious, [], name + " accessibility");
+    }
+
+    // Admin: a wrong password is refused, then accounts are created.
+    const admin = await open();
+    await login(admin, "admin", "wrong-password");
+    await admin.getByText("Incorrect username or password").waitFor();
+    await check(admin, "login");
+    await login(admin, "admin");
+    await admin.getByRole("button", { name: "Accounts" }).click();
+    for (const [username, role] of [
+      ["coord", "coordinator"],
+      ["rev", "reviewer"],
+      ["exp", "expert"],
+    ]) {
+      await admin.getByLabel("Username").fill(username);
+      await admin.getByLabel("Display name").fill("Test " + username);
+      await admin.getByLabel("Role").selectOption(role);
+      await admin.getByLabel("Starting password").fill(password);
+      await admin.getByRole("button", { name: "Create account" }).click();
+      await admin.getByText(`Account “${username}” created.`).waitFor();
+    }
+    await check(admin, "accounts");
+
+    // Coordinator: the form opens only after consent, and problems are explained.
+    const coord = await open();
+    await login(coord, "coord");
+    await coord.getByRole("button", { name: "Register an expert" }).click();
+    assert.equal(await coord.getByLabel("District").count(), 0);
+    await coord.getByText("The contributor understands and agrees").click();
+    await coord.getByRole("button", { name: "Save profile" }).click();
+    await coord.getByText("Choose who may see this knowledge.").waitFor();
+    await coord.getByLabel("Anyone who uses MAERII").check();
+    await coord.getByLabel("Keep me anonymous").check();
+    await coord.getByLabel("The contributor agreed verbally").check();
+    await coord
+      .getByLabel("Language used to explain consent")
+      .selectOption("Odia");
+    await coord.getByLabel("Name (optional)").fill("Private Name");
+    await coord.getByLabel("Collector or gatherer").check();
+    await coord.getByLabel("Preferred language").selectOption("Odia");
+    await coord.getByLabel("State", { exact: true }).selectOption("Odisha");
+    await coord.getByLabel("District").fill("Sample District");
+    await coord.getByLabel("Filter materials").fill("flowers");
+    assert.equal(await coord.getByLabel("Mahua seed").count(), 0);
+    await coord.getByLabel("Mahua Flowers (dried)").check();
+    await check(coord, "register");
+    await coord.getByRole("button", { name: "Save profile" }).click();
+    await coord.getByRole("heading", { name: "Private Name" }).waitFor();
+    await check(coord, "profile");
+    await coord.getByRole("button", { name: "Edit profile" }).click();
+    await coord.getByLabel("Years of experience (optional)").fill("12");
+    await coord.getByRole("button", { name: "Save changes" }).click();
+    await coord.getByText("12", { exact: true }).waitFor();
+
+    // Reviewer: sees the record but never the private name.
+    const reviewer = await open();
+    await login(reviewer, "rev");
+    await reviewer.getByRole("button", { name: /Unnamed contributor/ }).click();
+    await reviewer.getByText("Sample District").waitFor();
+    assert.ok(!(await reviewer.content()).includes("Private Name"));
+    assert.equal(
+      await reviewer.getByRole("button", { name: "Edit profile" }).count(),
+      0,
+    );
+
+    // Withdrawal takes effect for the reviewer.
+    await coord.getByRole("button", { name: "Withdraw consent" }).click();
+    await coord.getByRole("button", { name: "Yes, withdraw" }).click();
+    await coord.getByRole("button", { name: "Give consent again" }).waitFor();
+    await reviewer.reload();
+    await reviewer.getByRole("button", { name: /Consent withdrawn/ }).click();
+    await reviewer.getByText("their details are not shown").waitFor();
+
+    // Expert on a phone: goes straight to their own form.
+    const phone = await open({ width: 375, height: 740 });
+    await login(phone, "exp");
+    await phone.getByRole("heading", { name: "Create your profile" }).waitFor();
+    await phone.getByText("I understand and agree").click();
+    await check(phone, "phone");
+    await phone.getByRole("button", { name: "Log out" }).click();
+    await phone.getByRole("button", { name: "Log in" }).waitFor();
+
+    // The main website still works from here.
+    await coord.getByRole("button", { name: /Rangeeni Lac/ }).click();
+    await coord.getByRole("heading", { name: "Rangeeni Lac" }).waitFor();
+    await coord.emulateMedia({ reducedMotion: "reduce" });
+    await coord.goto(url + "#experts");
+    await coord.evaluate(() => localStorage.setItem("maerii-theme", "light"));
+    await coord.reload();
+    await coord.getByRole("heading", { name: "Experts" }).waitFor();
+    await check(coord, "light");
+
+    // While the module is off, the website shows no trace of it.
+    const off = await browser.newPage();
+    await off.route("**/api/tekaim/status", (route) =>
+      route.fulfill({ json: { enabled: false } }),
+    );
+    await off.goto(url + "#experts");
+    await off.getByText("Select a Material").first().waitFor();
+    assert.equal(await off.getByText("Expert Knowledge").count(), 0);
+
+    assert.deepEqual(problems, []);
+    console.log("browser checks: ok");
+  } finally {
+    await browser?.close();
+    server.kill();
+  }
+}
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -57,7 +57,8 @@ app.include_router(assistant_router)
 app.add_middleware(AssistantContextMiddleware)
 
 # Expert knowledge module (TEKAIM); disabled unless TEKAIM_ENABLED=true.
-from app.tekaim.router import router as tekaim_router
+from app.tekaim.router import router as tekaim_router, status_router as tekaim_status_router
+app.include_router(tekaim_status_router)
 app.include_router(tekaim_router)
 
 

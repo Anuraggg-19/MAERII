@@ -13,6 +13,8 @@ from pydantic import BaseModel, Field
 
 from .accounts import AccountError, AccountService, LoginFailed
 from .config import Settings
+from .options import as_dict
+from .profiles import NotFound, ProfileService
 from .store import Neo4jStore
 
 COOKIE = "maerii_tekaim"
@@ -36,6 +38,8 @@ class SafeErrorRoute(APIRoute):
                 return await handler(request)
             except AccountError as exc:
                 raise HTTPException(422, str(exc)) from None
+            except NotFound:
+                raise HTTPException(404, "Profile not found") from None
             except LoginFailed:
                 raise HTTPException(
                     401, "Incorrect username or password, or too many attempts. Try again later."
@@ -66,6 +70,15 @@ def _enabled(service: AccountService = Depends(get_service)) -> None:
         raise HTTPException(404, "Not Found")
 
 
+status_router = APIRouter(prefix="/api/tekaim", tags=["tekaim"])
+
+
+@status_router.get("/status")
+def status(service: AccountService = Depends(get_service)):
+    """Lets the website hide the module while it is off. Needs no login or database."""
+    return {"enabled": service.settings.enabled}
+
+
 router = APIRouter(
     prefix="/api/tekaim", tags=["tekaim"], route_class=SafeErrorRoute,
     dependencies=[Depends(_enabled), Depends(_same_origin)],
@@ -86,6 +99,10 @@ def require_role(*roles: str):
             raise HTTPException(403, "Your role does not allow this")
         return user
     return check
+
+
+def get_profiles(service: AccountService = Depends(get_service)) -> ProfileService:
+    return ProfileService(service.store)
 
 
 class LoginRequest(BaseModel):
@@ -170,3 +187,81 @@ def update_user(
     if not user:
         raise HTTPException(404, "User not found")
     return {"user": user}
+
+
+# ── Profiles and consent ────────────────────────────────────────────────────
+
+class ProfileBody(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=200)
+    state: str = Field(max_length=100)
+    district: str = Field(max_length=200)
+    block: Optional[str] = Field(default=None, max_length=200)
+    village: Optional[str] = Field(default=None, max_length=200)
+    contributor_types: list[str] = Field(max_length=10)
+    mfp_ids: list[int] = Field(max_length=200)
+    years_experience: Optional[int] = None
+    language: str = Field(max_length=100)
+    contact: Optional[str] = Field(default=None, max_length=400)
+
+
+class ConsentBody(BaseModel):
+    collect: bool
+    statement_version: str = Field(max_length=40)
+    audience: str = Field(max_length=40)
+    attribution: str = Field(max_length=40)
+    use_in_answers: bool = False
+    method: Optional[str] = Field(default=None, max_length=40)
+    explained_in: str = Field(max_length=100)
+
+
+class NewProfile(BaseModel):
+    profile: ProfileBody
+    consent: ConsentBody
+
+
+manager = require_role("expert", "coordinator")
+
+
+@router.get("/options")
+def form_options(_: dict = Depends(current_user)):
+    return as_dict()
+
+
+@router.get("/profiles")
+def list_profiles(user: dict = Depends(current_user), profiles: ProfileService = Depends(get_profiles)):
+    return {"profiles": profiles.list(user)}
+
+
+@router.post("/profiles", status_code=201)
+def create_profile(
+    body: NewProfile, user: dict = Depends(manager), profiles: ProfileService = Depends(get_profiles),
+):
+    return {"profile": profiles.create(user, body.profile.model_dump(), body.consent.model_dump())}
+
+
+@router.get("/profiles/{profile_id}")
+def get_profile(profile_id: str, user: dict = Depends(current_user), profiles: ProfileService = Depends(get_profiles)):
+    return {"profile": profiles.get(user, profile_id)}
+
+
+@router.put("/profiles/{profile_id}")
+def update_profile(
+    profile_id: str, body: ProfileBody,
+    user: dict = Depends(manager), profiles: ProfileService = Depends(get_profiles),
+):
+    return {"profile": profiles.update(user, profile_id, body.model_dump())}
+
+
+@router.post("/profiles/{profile_id}/consent")
+def give_consent(
+    profile_id: str, body: ConsentBody,
+    user: dict = Depends(manager), profiles: ProfileService = Depends(get_profiles),
+):
+    return {"profile": profiles.give_consent(user, profile_id, body.model_dump())}
+
+
+@router.post("/profiles/{profile_id}/withdraw")
+def withdraw_consent(
+    profile_id: str, user: dict = Depends(manager), profiles: ProfileService = Depends(get_profiles),
+):
+    return {"profile": profiles.withdraw(user, profile_id)}

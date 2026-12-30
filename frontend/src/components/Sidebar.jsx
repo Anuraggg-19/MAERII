@@ -3,7 +3,14 @@ import { useWorkspace } from "../contexts/Workspace";
 import { broadCategory, materialIcon } from "../utils/workflow";
 import { ErrorBox, Loading } from "./common";
 
-export default function Sidebar({ theme, toggleTheme, open, close }) {
+export default function Sidebar({
+  theme,
+  toggleTheme,
+  open,
+  close,
+  tekaimEnabled,
+  showExperts,
+}) {
   const w = useWorkspace();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -43,6 +50,16 @@ export default function Sidebar({ theme, toggleTheme, open, close }) {
         </div>
         <div className="subtitle">Forest Produce Business Guide</div>
       </div>
+      {tekaimEnabled && (
+        <a
+          className={"tekaim-link " + (showExperts ? "active" : "")}
+          href="#experts"
+          aria-current={showExperts ? "page" : undefined}
+          onClick={close}
+        >
+          🧑‍🌾 Expert Knowledge
+        </a>
+      )}
       <div className="search-container">
         <input
           id="material-search"
@@ -88,10 +105,11 @@ export default function Sidebar({ theme, toggleTheme, open, close }) {
               key={m.mfp_id}
               className={
                 "material-item material-button " +
-                (w.selectedId === m.mfp_id ? "active" : "")
+                (!showExperts && w.selectedId === m.mfp_id ? "active" : "")
               }
-              aria-pressed={w.selectedId === m.mfp_id}
+              aria-pressed={!showExperts && w.selectedId === m.mfp_id}
               onClick={() => {
+                if (showExperts) window.location.hash = "";
                 w.selectMaterial(m.mfp_id);
                 close();
               }}

@@ -29,6 +29,7 @@ export async function request(
           "The request could not be completed. Please try again.",
       );
       error.status = response.status;
+      if (typeof data?.detail === "string") error.detail = data.detail;
       throw error;
     }
     if (!data || typeof data !== "object")
@@ -51,4 +52,15 @@ export async function assistantRequest(path, body, signal) {
   return (
     await request("/api/assistant/" + path, { body, signal, timeout: 45000 })
   ).data;
+}
+// TEKAIM error details are written for users, so show them when present.
+export async function tekaimRequest(path, options) {
+  try {
+    return (
+      await request("/api/tekaim/" + path, { timeout: 45000, ...options })
+    ).data;
+  } catch (error) {
+    if (error.detail) error.message = error.detail;
+    throw error;
+  }
 }

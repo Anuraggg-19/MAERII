@@ -1,0 +1,82 @@
+"""In-memory stand-in for Neo4jStore, for tests only."""
+import copy
+
+from app.tekaim.store import DuplicateProfile, DuplicateUser
+
+MATERIALS = {6: "Mahua seed", 10: "Rangeeni Lac", 25: "Mahua Flowers (dried)"}
+
+
+class MemoryStore:
+    """Same contract as Neo4jStore, so rules can be tested without a database."""
+
+    def __init__(self):
+        self.users, self.sessions, self.profiles = {}, {}, {}
+
+    def create_user(self, user):
+        if user["username"] in self.users:
+            raise DuplicateUser(user["username"])
+        self.users[user["username"]] = dict(user)
+        return dict(user)
+
+    def get_user(self, username):
+        return copy.copy(self.users.get(username))
+
+    def list_users(self):
+        return [dict(self.users[name]) for name in sorted(self.users)]
+
+    def update_user(self, username, changes):
+        if username not in self.users:
+            return None
+        self.users[username].update(changes)
+        self.sessions = {k: v for k, v in self.sessions.items() if v[0] != username}
+        return dict(self.users[username])
+
+    def begin_login(self, username, now, lock_seconds):
+        user = self.users.get(username)
+        if not user:
+            return None
+        failed = 0 if user.get("first_failed_at", 0) <= now - lock_seconds else user.get("failed_logins", 0)
+        if failed == 0:
+            user["first_failed_at"] = now
+        user["failed_logins"] = failed + 1
+        return dict(user)
+
+    def create_session(self, username, token_hash, now, expires):
+        self.users[username]["failed_logins"] = 0
+        self.sessions = {k: v for k, v in self.sessions.items() if v[0] != username or v[1] > now}
+        self.sessions[token_hash] = (username, expires)
+
+    def session_user(self, token_hash, now):
+        username, expires = self.sessions.get(token_hash, (None, 0))
+        user = self.users.get(username)
+        return dict(user) if user and user["active"] and expires > now else None
+
+    def delete_session(self, token_hash):
+        self.sessions.pop(token_hash, None)
+
+    def material_names(self, mfp_ids):
+        return {i: MATERIALS[i] for i in mfp_ids if i in MATERIALS}
+
+    def create_profile(self, profile, consent):
+        owner = profile.get("owner_user_id")
+        if owner and any(p.get("owner_user_id") == owner for p in self.profiles.values()):
+            raise DuplicateProfile()
+        self.profiles[profile["profile_id"]] = {**profile, "consents": [dict(consent)]}
+        return self.get_profile(profile["profile_id"])
+
+    def get_profile(self, profile_id):
+        return copy.deepcopy(self.profiles.get(profile_id))
+
+    def list_profiles(self, created_by=None):
+        return [copy.deepcopy(p) for p in self.profiles.values() if created_by in (None, p["created_by"])]
+
+    def update_profile(self, profile_id, changes):
+        self.profiles[profile_id].update(changes)
+        return self.get_profile(profile_id)
+
+    def add_consent(self, profile_id, consent, now):
+        profile = self.profiles[profile_id]
+        version = max(c["version"] for c in profile["consents"]) + 1
+        profile["consents"].append({**consent, "version": version})
+        profile["updated_at"] = now
+        return self.get_profile(profile_id)

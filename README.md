@@ -175,7 +175,7 @@ To disable the assistant, set `ASSISTANT_ENABLED=false` and restart. Its launche
 
 ## Expert Knowledge Module (TEKAIM, in development)
 
-Collects knowledge from tribal experts, with consent and human review. It is off by default. Accounts and roles are available now; the screens and questionnaire follow.
+Collects knowledge from tribal experts, with consent and human review. It is off by default. Accounts, expert profiles and consent are available now under **Expert Knowledge** in the sidebar; the questionnaire follows. The consent wording in `app/tekaim/options.py` is a draft and must be approved before real contributors use it.
 
 Add to the root `.env`, then restart the server:
 
@@ -197,6 +197,15 @@ Run its tests without a database:
 ```bash
 python -m pip install -r requirements-dev.txt
 python -m pytest tests/tekaim -q
+```
+
+The website tests use sample data in memory, so they also need no database. For the browser test, set `PYTHON` if `python` is not the environment with the packages above, and `CHROMIUM_PATH` if Playwright's own browser is not installed.
+
+```bash
+cd frontend
+npm test
+npm run build
+npm run test:browser
 ```
 
 To also run the storage tests against real Neo4j, start a disposable local one and set `TEKAIM_TEST_NEO4J_URI`. These tests delete data, so they refuse any address that is not on this computer.

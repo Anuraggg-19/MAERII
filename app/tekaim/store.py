@@ -1,4 +1,4 @@
-"""Neo4j persistence for TEKAIM accounts and sessions.
+"""Neo4j persistence for TEKAIM accounts, sessions, profiles and consent.
 
 Uses only Tekaim* labels; existing Material and IntelligenceRun data is untouched.
 """
@@ -11,7 +11,20 @@ from neo4j.exceptions import ConstraintError
 from app.neo4j_client import session as default_session
 
 
+CONSTRAINTS = {
+    "tekaim_username": ("TekaimUser", "username"),
+    "tekaim_session": ("TekaimSession", "token_hash"),
+    "tekaim_profile": ("TekaimProfile", "profile_id"),
+    "tekaim_profile_owner": ("TekaimProfile", "owner_user_id"),
+    "tekaim_consent": ("TekaimConsent", "consent_id"),
+}
+
+
 class DuplicateUser(Exception):
+    pass
+
+
+class DuplicateProfile(Exception):
     pass
 
 
@@ -23,14 +36,10 @@ class Neo4jStore:
     def _run(self, query: str, **params: Any) -> list[dict]:
         if not self._ready:
             with self._session() as db:
-                db.run(
-                    "CREATE CONSTRAINT tekaim_username IF NOT EXISTS "
-                    "FOR (u:TekaimUser) REQUIRE u.username IS UNIQUE"
-                ).consume()
-                db.run(
-                    "CREATE CONSTRAINT tekaim_session IF NOT EXISTS "
-                    "FOR (s:TekaimSession) REQUIRE s.token_hash IS UNIQUE"
-                ).consume()
+                for name, (label, key) in CONSTRAINTS.items():
+                    db.run(
+                        f"CREATE CONSTRAINT {name} IF NOT EXISTS FOR (n:{label}) REQUIRE n.{key} IS UNIQUE"
+                    ).consume()
             self._ready = True
         with self._session() as db:
             return [dict(record) for record in db.run(query, **params)]
@@ -120,3 +129,60 @@ class Neo4jStore:
 
     def delete_session(self, token_hash: str) -> None:
         self._run("MATCH (s:TekaimSession {token_hash: $token_hash}) DETACH DELETE s", token_hash=token_hash)
+
+    # ── Profiles and consent ────────────────────────────────────────────────
+
+    def material_names(self, mfp_ids: list[int]) -> dict[int, str]:
+        rows = self._run(
+            "MATCH (m:Material) WHERE m.mfp_id IN $ids RETURN m.mfp_id AS id, m.name AS name", ids=mfp_ids
+        )
+        return {row["id"]: row["name"] for row in rows}
+
+    def _profiles(self, query: str, **params: Any) -> list[dict]:
+        returned = " RETURN p {.*, consents: [(p)-[:HAS_CONSENT]->(c) | c {.*}]} AS profile"
+        return [row["profile"] for row in self._run(query + returned + " ORDER BY p.created_at DESC", **params)]
+
+    def create_profile(self, profile: dict, consent: dict) -> dict:
+        try:
+            self._run(
+                """
+                CREATE (p:TekaimProfile)-[:HAS_CONSENT]->(c:TekaimConsent)
+                SET p = $profile, c = $consent
+                """,
+                profile=profile, consent=consent,
+            )
+        except ConstraintError:
+            raise DuplicateProfile() from None
+        return self.get_profile(profile["profile_id"])
+
+    def get_profile(self, profile_id: str) -> Optional[dict]:
+        rows = self._profiles("MATCH (p:TekaimProfile {profile_id: $profile_id})", profile_id=profile_id)
+        return rows[0] if rows else None
+
+    def list_profiles(self, created_by: Optional[str] = None) -> list[dict]:
+        return self._profiles(
+            "MATCH (p:TekaimProfile) WHERE $created_by IS NULL OR p.created_by = $created_by", created_by=created_by
+        )
+
+    def update_profile(self, profile_id: str, changes: dict) -> dict:
+        self._run(
+            "MATCH (p:TekaimProfile {profile_id: $profile_id}) SET p += $changes",
+            profile_id=profile_id, changes=changes,
+        )
+        return self.get_profile(profile_id)
+
+    def add_consent(self, profile_id: str, consent: dict, now: str) -> dict:
+        """Append a new version. The first SET locks the profile, so versions never repeat."""
+        self._run(
+            """
+            MATCH (p:TekaimProfile {profile_id: $profile_id})
+            SET p.updated_at = $now
+            WITH p
+            OPTIONAL MATCH (p)-[:HAS_CONSENT]->(old:TekaimConsent)
+            WITH p, coalesce(max(old.version), 0) + 1 AS version
+            CREATE (p)-[:HAS_CONSENT]->(c:TekaimConsent)
+            SET c = $consent, c.version = version
+            """,
+            profile_id=profile_id, consent=consent, now=now,
+        )
+        return self.get_profile(profile_id)

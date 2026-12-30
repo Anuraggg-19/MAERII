@@ -6,6 +6,8 @@ import Overview from "./components/Overview";
 import Products from "./components/Products";
 import Market from "./components/Market";
 import BusinessPlan from "./components/BusinessPlan";
+import TekaimPage from "./components/tekaim/TekaimPage";
+import { tekaimRequest } from "./services/api";
 import Assistant from "./components/assistant/Assistant";
 import { Loading, ErrorBox, Empty } from "./components/common";
 
@@ -21,7 +23,20 @@ function Layout() {
     readPreference("maerii-theme", "dark"),
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [tekaimEnabled, setTekaimEnabled] = useState(false);
+  const [experts, setExperts] = useState(
+    () => window.location.hash === "#experts",
+  );
   const main = useRef(null);
+  useEffect(() => {
+    tekaimRequest("status")
+      .then((status) => setTekaimEnabled(status.enabled === true))
+      .catch(() => setTekaimEnabled(false));
+    const update = () => setExperts(window.location.hash === "#experts");
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  const showExperts = tekaimEnabled && experts;
   useEffect(() => {
     if (theme === "light")
       document.documentElement.setAttribute("data-theme", "light");
@@ -30,7 +45,7 @@ function Layout() {
   }, [theme]);
   useEffect(() => {
     if (main.current) main.current.scrollTop = 0;
-  }, [w.selectedId, w.section]);
+  }, [w.selectedId, w.section, showExperts]);
   function findMaterial() {
     setSidebarOpen(true);
     requestAnimationFrame(() =>
@@ -58,6 +73,8 @@ function Layout() {
           }
           open={sidebarOpen}
           close={() => setSidebarOpen(false)}
+          tekaimEnabled={tekaimEnabled}
+          showExperts={showExperts}
         />
         <main
           className="main-content"
@@ -71,7 +88,9 @@ function Layout() {
             </button>
             <span>MAERII</span>
           </div>
-          {!w.selectedId ? (
+          {showExperts ? (
+            <TekaimPage />
+          ) : !w.selectedId ? (
             <Empty title="Select a Material">
               Pick a forest produce from the list to discover what you can make,
               market prices, and business opportunities.

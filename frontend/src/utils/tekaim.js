@@ -1,0 +1,81 @@
+// Form rules for expert profiles. The server repeats every check.
+export const emptyProfile = {
+  name: "",
+  state: "",
+  district: "",
+  block: "",
+  village: "",
+  contributor_types: [],
+  mfp_ids: [],
+  years_experience: "",
+  language: "",
+  contact: "",
+};
+// Nothing is preselected: consent must be an active choice.
+export const emptyConsent = {
+  collect: false,
+  audience: "",
+  attribution: "",
+  use_in_answers: false,
+  method: "",
+  explained_in: "",
+};
+export function toggle(list, value) {
+  return list.includes(value)
+    ? list.filter((x) => x !== value)
+    : [...list, value];
+}
+export function profileToForm(profile) {
+  return Object.fromEntries(
+    Object.keys(emptyProfile).map((key) => [
+      key,
+      profile[key] ?? emptyProfile[key],
+    ]),
+  );
+}
+export function profilePayload(form) {
+  const text = (value) => value.trim() || null;
+  return {
+    ...form,
+    name: text(form.name),
+    district: form.district.trim(),
+    block: text(form.block),
+    village: text(form.village),
+    contact: text(form.contact),
+    // Left blank means "not answered", which is different from zero.
+    years_experience:
+      form.years_experience === "" ? null : Number(form.years_experience),
+  };
+}
+export function consentPayload(form, role, version) {
+  return {
+    ...form,
+    method: role === "expert" ? "self" : form.method,
+    statement_version: version,
+  };
+}
+export function consentProblem(form, role) {
+  if (!form.collect) return "Consent is needed before anything is saved.";
+  if (!form.audience) return "Choose who may see this knowledge.";
+  if (!form.attribution) return "Choose how to be credited.";
+  if (!form.explained_in) return "Choose the language used to explain consent.";
+  if (role !== "expert" && !form.method) return "Choose how consent was given.";
+  return "";
+}
+export function profileProblem(form, attribution) {
+  if (attribution === "named" && !form.name.trim())
+    return "Enter a name, or choose a different way to be credited.";
+  if (!form.state) return "Choose a state.";
+  if (!form.district.trim()) return "Enter a district.";
+  if (!form.contributor_types.length)
+    return "Choose at least one kind of work.";
+  if (!form.mfp_ids.length) return "Choose at least one material.";
+  if (!form.language) return "Choose a preferred language.";
+  const years = form.years_experience;
+  if (
+    years !== "" &&
+    !(Number.isInteger(+years) && +years >= 0 && +years <= 90)
+  )
+    return "Years of experience must be a whole number from 0 to 90.";
+  return "";
+}

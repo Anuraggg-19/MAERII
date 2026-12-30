@@ -1,0 +1,153 @@
+/* Expert knowledge (TEKAIM) screens; colours come from the shared tokens. */
+.tekaim-link {
+  display: block;
+  margin: 4px 14px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+.tekaim-link:hover {
+  background: var(--bg-hover);
+}
+.tekaim-link.active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.tk-page {
+  max-width: 960px;
+}
+.tk-page h2 {
+  margin: 12px 0;
+}
+.tk-narrow {
+  max-width: 440px;
+}
+.tk-card {
+  margin-bottom: 16px;
+}
+.tk-bar,
+.tk-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tk-bar {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.tk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.tk-actions [aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.tk-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0 16px;
+}
+.tk-field {
+  margin: 14px 0;
+}
+.tk-field > label,
+.tk-field > legend {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.tk-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  cursor: pointer;
+}
+.tk-choice input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.tk-agree {
+  margin: 14px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.tk-statement {
+  padding-left: 22px;
+}
+.tk-scroll {
+  max-height: 240px;
+  margin-top: 8px;
+  padding: 4px 12px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.tk-hint {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.tk-error {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--red);
+  background: var(--red-bg);
+}
+.tk-badge {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-size: 14px;
+  border: 1px solid var(--border-light);
+}
+.tk-badge.given {
+  background: var(--green-bg);
+}
+.tk-badge.withdrawn {
+  background: var(--red-bg);
+}
+.tk-list {
+  list-style: none;
+}
+.tk-list > li {
+  margin-bottom: 10px;
+}
+.tk-list-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  color: var(--text-primary);
+  text-align: left;
+}
+.tk-list-button .tk-hint {
+  display: block;
+}
+.tk-details > div {
+  margin-bottom: 8px;
+}
+.tk-details dt {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.tk-history {
+  padding-left: 22px;
+}
+.tk-page .section-grid + .section-card,
+.tk-page .section-card + .tk-actions {
+  margin: 16px 0;
+}

@@ -1,0 +1,250 @@
+import React, { useEffect, useState } from "react";
+import { tekaimRequest } from "../../services/api";
+import { Empty, ErrorBox, Loading } from "../common";
+import Accounts, { PasswordForm } from "./Accounts";
+import { Field, FormError, useSubmit } from "./fields";
+import { ConsentForm, EditForm, RegisterForm } from "./ProfileForms";
+import ProfileView, { ConsentBadge, profileName } from "./ProfileView";
+
+function Login({ done }) {
+  const [form, setForm] = useState({ username: "", password: "" });
+  const { busy, error, submit } = useSubmit();
+  const bind = (key) => ({
+    value: form[key],
+    required: true,
+    onChange: (e) => setForm({ ...form, [key]: e.target.value }),
+  });
+  return (
+    <form
+      className="section-card tk-card tk-narrow"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit(async () =>
+          done((await tekaimRequest("login", { body: form })).user),
+        );
+      }}
+    >
+      <h2>Expert Knowledge</h2>
+      <p>
+        Log in to share or review knowledge from people who work with forest
+        produce.
+      </p>
+      <Field label="Username">
+        <input
+          {...bind("username")}
+          autoComplete="username"
+          autoCapitalize="none"
+        />
+      </Field>
+      <Field label="Password">
+        <input
+          {...bind("password")}
+          type="password"
+          autoComplete="current-password"
+        />
+      </Field>
+      <FormError>{error}</FormError>
+      <button className="market-trigger" disabled={busy}>
+        {busy ? "Logging in…" : "Log in"}
+      </button>
+    </form>
+  );
+}
+
+function Profiles({ user, options }) {
+  const [profiles, setProfiles] = useState(null);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState(null);
+  const [mode, setMode] = useState("view");
+  const expert = user.role === "expert";
+  const canRegister = expert || user.role === "coordinator";
+  async function load() {
+    setError("");
+    try {
+      setProfiles((await tekaimRequest("profiles")).profiles);
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+  useEffect(() => {
+    load();
+  }, []);
+  function saved(profile) {
+    setProfiles((old) => [
+      profile,
+      ...old.filter((p) => p.profile_id !== profile.profile_id),
+    ]);
+    setSelected(profile.profile_id);
+    setMode("view");
+  }
+  if (error) return <ErrorBox message={error} retry={load} />;
+  if (!profiles) return <Loading>Loading profiles…</Loading>;
+  const profile = expert
+    ? profiles[0]
+    : profiles.find((p) => p.profile_id === selected);
+  const back = () => setMode("view");
+  if (mode === "register" || (expert && !profile))
+    return (
+      <RegisterForm
+        role={user.role}
+        options={options}
+        done={saved}
+        cancel={expert ? null : back}
+      />
+    );
+  if (profile && mode === "edit")
+    return (
+      <EditForm
+        profile={profile}
+        options={options}
+        done={saved}
+        cancel={back}
+      />
+    );
+  if (profile && mode === "consent")
+    return (
+      <ConsentForm
+        profile={profile}
+        role={user.role}
+        options={options}
+        done={saved}
+        cancel={back}
+      />
+    );
+  if (profile)
+    return (
+      <>
+        {!expert && (
+          <button className="plain-button" onClick={() => setSelected(null)}>
+            ← All experts
+          </button>
+        )}
+        <ProfileView
+          profile={profile}
+          options={options}
+          onChange={saved}
+          onEdit={setMode}
+        />
+      </>
+    );
+  return (
+    <>
+      <div className="tk-heading">
+        <h2>Experts</h2>
+        {canRegister && (
+          <button
+            className="market-trigger"
+            onClick={() => setMode("register")}
+          >
+            Register an expert
+          </button>
+        )}
+      </div>
+      {!profiles.length && (
+        <Empty title="No experts registered yet">
+          {canRegister
+            ? "Register the first person whose knowledge you want to record."
+            : "Profiles appear here once experts or coordinators add them."}
+        </Empty>
+      )}
+      <ul className="tk-list">
+        {profiles.map((p) => (
+          <li key={p.profile_id}>
+            <button
+              className="section-card tk-list-button"
+              onClick={() => setSelected(p.profile_id)}
+            >
+              <span>
+                <strong>{profileName(p)}</strong>
+                <span className="tk-hint">
+                  {[p.district, p.state].filter(Boolean).join(", ")}
+                  {p.materials.length ? " · " + p.materials.join(", ") : ""}
+                </span>
+              </span>
+              <ConsentBadge consent={p.consent} />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+export default function TekaimPage() {
+  const [user, setUser] = useState(undefined);
+  const [options, setOptions] = useState(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [tab, setTab] = useState("experts");
+  async function start(loggedIn) {
+    setError("");
+    try {
+      const current = loggedIn || (await tekaimRequest("me")).user;
+      setOptions(await tekaimRequest("options"));
+      setNotice("");
+      setTab("experts");
+      setUser(current);
+    } catch (e) {
+      if (e.status === 401) setUser(null);
+      else setError(e.message);
+    }
+  }
+  useEffect(() => {
+    start();
+  }, []);
+  async function logout() {
+    try {
+      await tekaimRequest("logout", { method: "POST" });
+      setUser(null);
+    } catch (e) {
+      setNotice("Could not log out: " + e.message);
+    }
+  }
+  if (error) return <ErrorBox message={error} retry={() => start()} />;
+  if (user === undefined) return <Loading />;
+  if (!user) return <Login done={start} />;
+  return (
+    <div className="tk-page">
+      <div className="tk-bar">
+        <span>
+          Logged in as <strong>{user.display_name}</strong>
+        </span>
+        <div className="tk-actions">
+          {user.role === "admin" &&
+            [
+              ["experts", "Experts"],
+              ["accounts", "Accounts"],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                className="plain-button"
+                aria-pressed={tab === id}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          <button className="plain-button" onClick={() => setTab("password")}>
+            Change password
+          </button>
+          <button className="plain-button" onClick={logout}>
+            Log out
+          </button>
+        </div>
+      </div>
+      {notice && <p role="status">{notice}</p>}
+      {tab === "password" ? (
+        <PasswordForm
+          done={(message) => {
+            setNotice(message);
+            setTab("experts");
+          }}
+        />
+      ) : tab === "accounts" ? (
+        <Accounts me={user} />
+      ) : (
+        <Profiles key={user.user_id} user={user} options={options} />
+      )}
+    </div>
+  );
+}
