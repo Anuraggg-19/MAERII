@@ -151,3 +151,38 @@
 .tk-page .section-card + .tk-actions {
   margin: 16px 0;
 }
+.tk-page textarea {
+  resize: vertical;
+}
+.tk-columns .tk-field {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+.tk-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+.tk-steps button {
+  text-align: left;
+}
+.tk-steps .tk-hint {
+  display: block;
+}
+.tk-steps [aria-current] {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.tk-group {
+  margin-bottom: 12px;
+  padding: 4px 14px 14px;
+  border-left: 3px solid var(--border-light);
+}
+.tk-group > legend {
+  font-weight: 600;
+}
+.tk-save {
+  margin-bottom: 12px;
+  color: var(--text-secondary);
+}

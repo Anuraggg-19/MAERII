@@ -1,4 +1,4 @@
-"""Neo4j persistence for TEKAIM accounts, sessions, profiles and consent.
+"""Neo4j persistence for TEKAIM accounts, sessions, profiles, consent and contributions.
 
 Uses only Tekaim* labels; existing Material and IntelligenceRun data is untouched.
 """
@@ -17,6 +17,7 @@ CONSTRAINTS = {
     "tekaim_profile": ("TekaimProfile", "profile_id"),
     "tekaim_profile_owner": ("TekaimProfile", "owner_user_id"),
     "tekaim_consent": ("TekaimConsent", "consent_id"),
+    "tekaim_contribution": ("TekaimContribution", "contribution_id"),
 }
 
 
@@ -186,3 +187,53 @@ class Neo4jStore:
             profile_id=profile_id, consent=consent, now=now,
         )
         return self.get_profile(profile_id)
+
+    # ── Contributions ───────────────────────────────────────────────────────
+
+    def _contributions(self, query: str, **params: Any) -> list[dict]:
+        rows = self._run(query + " RETURN c {.*} AS contribution ORDER BY c.updated_at DESC", **params)
+        return [row["contribution"] for row in rows]
+
+    def create_contribution(self, contribution: dict) -> dict:
+        """ABOUT points to the material, so the website's material graph does not show it."""
+        return self._contributions(
+            """
+            MATCH (p:TekaimProfile {profile_id: $contribution.profile_id})
+            MATCH (m:Material {mfp_id: $contribution.mfp_id})
+            CREATE (p)-[:HAS_CONTRIBUTION]->(c:TekaimContribution)-[:ABOUT]->(m)
+            SET c = $contribution
+            """,
+            contribution=contribution,
+        )[0]
+
+    def get_contribution(self, contribution_id: str) -> Optional[dict]:
+        rows = self._contributions("MATCH (c:TekaimContribution {contribution_id: $id})", id=contribution_id)
+        return rows[0] if rows else None
+
+    def list_contributions(self, profile_id: str) -> list[dict]:
+        return self._contributions(
+            "MATCH (:TekaimProfile {profile_id: $id})-[:HAS_CONTRIBUTION]->(c:TekaimContribution)", id=profile_id
+        )
+
+    def save_draft(self, contribution_id: str, revision: int, changes: dict) -> Optional[dict]:
+        """Save only if nobody saved since `revision`. The first SET locks the draft before comparing."""
+        rows = self._contributions(
+            """
+            MATCH (c:TekaimContribution {contribution_id: $id})
+            SET c.revision = c.revision
+            WITH c WHERE c.revision = $revision AND c.status = 'draft'
+            SET c += $changes, c.revision = c.revision + 1
+            """,
+            id=contribution_id, revision=revision, changes=changes,
+        )
+        return rows[0] if rows else None
+
+    def delete_draft(self, contribution_id: str) -> bool:
+        return bool(self._run(
+            """
+            MATCH (c:TekaimContribution {contribution_id: $id, status: 'draft'})
+            DETACH DELETE c
+            RETURN true AS deleted
+            """,
+            id=contribution_id,
+        ))

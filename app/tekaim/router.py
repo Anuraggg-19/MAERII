@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from .accounts import AccountError, AccountService, LoginFailed
 from .config import Settings
+from .contributions import Conflict, ContributionService
 from .options import as_dict
 from .profiles import NotFound, ProfileService
 from .store import Neo4jStore
@@ -39,7 +40,9 @@ class SafeErrorRoute(APIRoute):
             except AccountError as exc:
                 raise HTTPException(422, str(exc)) from None
             except NotFound:
-                raise HTTPException(404, "Profile not found") from None
+                raise HTTPException(404, "Not found") from None
+            except Conflict:
+                raise HTTPException(409, "This draft was changed somewhere else") from None
             except LoginFailed:
                 raise HTTPException(
                     401, "Incorrect username or password, or too many attempts. Try again later."
@@ -265,3 +268,58 @@ def withdraw_consent(
     profile_id: str, user: dict = Depends(manager), profiles: ProfileService = Depends(get_profiles),
 ):
     return {"profile": profiles.withdraw(user, profile_id)}
+
+
+# ── Contributions ───────────────────────────────────────────────────────────
+
+class NewContribution(BaseModel):
+    profile_id: str = Field(max_length=100)
+    mfp_id: int
+    roles: list[str] = Field(max_length=10)
+
+
+class DraftBody(BaseModel):
+    revision: int
+    answers: dict = Field(max_length=100)
+    restricted_sections: list[str] = Field(default_factory=list, max_length=20)
+
+
+def get_contributions(service: AccountService = Depends(get_service)) -> ContributionService:
+    return ContributionService(service.store)
+
+
+@router.post("/contributions", status_code=201)
+def create_contribution(
+    body: NewContribution, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+):
+    return {"contribution": service.create(user, body.profile_id, body.mfp_id, body.roles)}
+
+
+@router.get("/profiles/{profile_id}/contributions")
+def list_contributions(
+    profile_id: str, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+):
+    return {"contributions": service.list(user, profile_id)}
+
+
+@router.get("/contributions/{contribution_id}")
+def get_contribution(
+    contribution_id: str, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+):
+    return {"contribution": service.get(user, contribution_id)}
+
+
+@router.put("/contributions/{contribution_id}")
+def save_contribution(
+    contribution_id: str, body: DraftBody,
+    user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+):
+    return {"contribution": service.save(user, contribution_id, body.revision, body.answers, body.restricted_sections)}
+
+
+@router.delete("/contributions/{contribution_id}")
+def delete_contribution(
+    contribution_id: str, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+):
+    service.delete(user, contribution_id)
+    return {"deleted": True}

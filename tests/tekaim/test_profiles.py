@@ -5,12 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.server import app
-from app.tekaim.accounts import AccountService
-from app.tekaim.config import Settings
 from app.tekaim.options import CONSENT_VERSION
-from app.tekaim.router import get_service
 
-PASSWORD = "forest-honey-1"
 URL = "/api/tekaim/profiles"
 # Invented sample data, not a real contributor.
 PROFILE = {
@@ -22,25 +18,6 @@ CONSENT = {
     "collect": True, "statement_version": CONSENT_VERSION, "audience": "public",
     "attribution": "named", "use_in_answers": True, "method": "verbal", "explained_in": "Odia",
 }
-
-
-@pytest.fixture
-def login(store):
-    service = AccountService(store, Settings(enabled=True))
-    app.dependency_overrides[get_service] = lambda: service
-    for username, role in (
-        ("expert", "expert"), ("expert2", "expert"), ("coord", "coordinator"),
-        ("coord2", "coordinator"), ("reviewer", "reviewer"), ("admin", "admin"),
-    ):
-        service.create_user(username, username, role, PASSWORD)
-
-    def make(username):
-        client = TestClient(app)
-        assert client.post("/api/tekaim/login", json={"username": username, "password": PASSWORD}).status_code == 200
-        return client
-
-    yield make
-    app.dependency_overrides.pop(get_service)
 
 
 def body(profile=None, consent=None):

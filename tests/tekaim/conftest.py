@@ -4,11 +4,17 @@ from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 import pytest
+from fastapi.testclient import TestClient
 
+from app.server import app
 from app.tekaim import security
+from app.tekaim.accounts import AccountService
+from app.tekaim.config import Settings
+from app.tekaim.router import get_service
 from app.tekaim.store import Neo4jStore
 from tests.tekaim.memory_store import MATERIALS, MemoryStore
 
+LOGIN_PASSWORD = "forest-honey-1"
 TEST_URI = os.getenv("TEKAIM_TEST_NEO4J_URI", "")
 
 
@@ -54,3 +60,30 @@ def store(request):
             yield db
 
     return Neo4jStore(session)
+
+
+@pytest.fixture
+def login(store):
+    """Return a function that gives a logged-in browser for a username."""
+    service = AccountService(store, Settings(enabled=True))
+    app.dependency_overrides[get_service] = lambda: service
+    for username, role in (
+        ("expert", "expert"), ("expert2", "expert"), ("coord", "coordinator"),
+        ("coord2", "coordinator"), ("reviewer", "reviewer"), ("admin", "admin"),
+    ):
+        service.create_user(username, username, role, LOGIN_PASSWORD)
+
+    def make(username):
+        client = TestClient(app)
+        assert client.post("/api/tekaim/login", json={"username": username, "password": LOGIN_PASSWORD}).status_code == 200
+        return client
+
+    yield make
+    app.dependency_overrides.pop(get_service)
+
+
+@pytest.fixture
+def test_driver_if_real(store, request):
+    if isinstance(store, MemoryStore):
+        pytest.skip("Checks the real database")
+    return request.getfixturevalue("test_driver")

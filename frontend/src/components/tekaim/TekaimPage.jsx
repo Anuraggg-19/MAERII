@@ -2,8 +2,11 @@ import React, { useEffect, useState } from "react";
 import { tekaimRequest } from "../../services/api";
 import { Empty, ErrorBox, Loading } from "../common";
 import Accounts, { PasswordForm } from "./Accounts";
+import Contributions from "./Contributions";
 import { Field, FormError, useSubmit } from "./fields";
 import { ConsentForm, EditForm, RegisterForm } from "./ProfileForms";
+import Questionnaire from "./Questionnaire";
+import { flushDraft } from "./useDraft";
 import ProfileView, { ConsentBadge, profileName } from "./ProfileView";
 
 function Login({ done }) {
@@ -56,6 +59,7 @@ function Profiles({ user, options }) {
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
   const [mode, setMode] = useState("view");
+  const [contribution, setContribution] = useState(null);
   const expert = user.role === "expert";
   const canRegister = expert || user.role === "coordinator";
   async function load() {
@@ -111,6 +115,24 @@ function Profiles({ user, options }) {
         cancel={back}
       />
     );
+  if (profile && contribution)
+    return (
+      <Questionnaire
+        key={contribution.contribution_id + contribution.revision}
+        contribution={contribution}
+        close={() => setContribution(null)}
+        reload={async () => {
+          try {
+            const id = contribution.contribution_id;
+            const result = await tekaimRequest("contributions/" + id);
+            setContribution(result.contribution);
+          } catch (e) {
+            setContribution(null);
+            setError(e.message);
+          }
+        }}
+      />
+    );
   if (profile)
     return (
       <>
@@ -125,6 +147,13 @@ function Profiles({ user, options }) {
           onChange={saved}
           onEdit={setMode}
         />
+        {profile.can_edit && (
+          <Contributions
+            profile={profile}
+            options={options}
+            open={setContribution}
+          />
+        )}
       </>
     );
   return (
@@ -192,7 +221,16 @@ export default function TekaimPage() {
   useEffect(() => {
     start();
   }, []);
+  async function openPassword() {
+    if (await flushDraft()) setTab("password");
+  }
   async function logout() {
+    if (!(await flushDraft())) {
+      setNotice(
+        "Your latest answers are not saved, so you are still logged in.",
+      );
+      return;
+    }
     try {
       await tekaimRequest("logout", { method: "POST" });
       setUser(null);
@@ -224,7 +262,7 @@ export default function TekaimPage() {
                 {label}
               </button>
             ))}
-          <button className="plain-button" onClick={() => setTab("password")}>
+          <button className="plain-button" onClick={openPassword}>
             Change password
           </button>
           <button className="plain-button" onClick={logout}>

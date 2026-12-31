@@ -1,4 +1,4 @@
-// End-to-end check of the built website. Run `npm run build` first.
+// End-to-end check of the built website. Run `npm run build` first, then `node tests/tekaim.browser.cjs`.
 // PYTHON selects the interpreter; CHROMIUM_PATH selects an installed browser.
 const { spawn } = require("node:child_process");
 const assert = require("node:assert/strict");
@@ -132,6 +132,93 @@ async function main() {
     await coord.getByRole("button", { name: "Save changes" }).click();
     await coord.getByText("12", { exact: true }).waitFor();
 
+    // Questionnaire: questions match the work, and drafts survive.
+    await coord.getByRole("button", { name: "Add knowledge" }).click();
+    await coord.getByRole("button", { name: "Start questionnaire" }).click();
+    await coord.getByText("All answers saved").waitFor();
+    assert.equal(
+      await coord.getByRole("button", { name: /Products made/ }).count(),
+      0,
+    );
+    await coord
+      .getByLabel("What do people call it locally?")
+      .fill("Sample name");
+    await coord.getByLabel("April").check();
+    await coord.getByRole("button", { name: "Next section" }).click();
+    await coord.getByRole("button", { name: "Add a method" }).click();
+    await coord
+      .getByLabel("Describe the method, step by step")
+      .fill("Sample method");
+    await coord.getByLabel("Keep this section private").check();
+    await coord.getByText("All answers saved").waitFor();
+    await check(coord, "questionnaire");
+    await coord.setViewportSize({ width: 375, height: 740 });
+    await check(coord, "questionnaire-phone");
+    await coord.setViewportSize({ width: 1280, height: 900 });
+
+    // A failed save is reported and can be retried without losing answers.
+    await coord.route("**/api/tekaim/contributions/*", (route) =>
+      route.abort(),
+    );
+    await coord.getByRole("button", { name: /Costs and selling/ }).click();
+    await coord.getByRole("button", { name: "Add a cost" }).click();
+    await coord.getByLabel("Amount in rupees").fill("0");
+    await coord.getByText("Your latest answers are not saved.").waitFor();
+    await coord.getByRole("button", { name: "Log out" }).click();
+    await coord.getByText("you are still logged in").waitFor();
+    await coord.unroute("**/api/tekaim/contributions/*");
+    await coord.getByRole("button", { name: "Try saving again" }).click();
+    await coord.getByText("All answers saved").waitFor();
+
+    // Changing pages straight after typing still saves; then the draft resumes.
+    await coord
+      .getByLabel("Who buys it, or might buy it?")
+      .fill("Sample buyer");
+    await coord.getByRole("button", { name: /Rangeeni Lac/ }).click();
+    await coord.getByRole("heading", { name: "Rangeeni Lac" }).waitFor();
+    async function resume(page) {
+      await page.goto(url + "#experts");
+      await page.reload();
+      await page.getByRole("button", { name: /Private Name/ }).click();
+      await page.getByRole("button", { name: "Continue" }).click();
+    }
+    await resume(coord);
+    assert.equal(
+      await coord.getByLabel("What do people call it locally?").inputValue(),
+      "Sample name",
+    );
+    assert.ok(await coord.getByLabel("April").isChecked());
+    await coord.getByRole("button", { name: /Collecting/ }).click();
+    assert.equal(
+      await coord.getByLabel("Describe the method, step by step").inputValue(),
+      "Sample method",
+    );
+    assert.ok(await coord.getByLabel("Keep this section private").isChecked());
+    await coord.getByRole("button", { name: /Costs and selling/ }).click();
+    assert.equal(await coord.getByLabel("Amount in rupees").inputValue(), "0");
+    assert.equal(
+      await coord.getByLabel("Who buys it, or might buy it?").inputValue(),
+      "Sample buyer",
+    );
+
+    // A second window cannot silently overwrite newer answers.
+    const second = await coord.context().newPage();
+    second.setDefaultTimeout(8000);
+    await resume(second);
+    await second.getByLabel("Scientific name, if known").fill("Newer");
+    await second.getByText("All answers saved").waitFor();
+    await coord.getByLabel("Who buys it, or might buy it?").fill("Older");
+    await coord.getByRole("button", { name: "Open the newer version" }).click();
+    await coord.getByText("All answers saved").waitFor();
+    assert.equal(
+      await coord.getByLabel("Scientific name, if known").inputValue(),
+      "Newer",
+    );
+    await second.close();
+    await coord.getByRole("button", { name: "Save and close" }).click();
+    await coord.getByRole("button", { name: "Delete draft" }).waitFor();
+    await check(coord, "drafts");
+
     // Reviewer: sees the record but never the private name.
     const reviewer = await open();
     await login(reviewer, "rev");
@@ -147,6 +234,13 @@ async function main() {
     await coord.getByRole("button", { name: "Withdraw consent" }).click();
     await coord.getByRole("button", { name: "Yes, withdraw" }).click();
     await coord.getByRole("button", { name: "Give consent again" }).waitFor();
+    assert.equal(
+      await coord.getByRole("button", { name: "Continue" }).count(),
+      0,
+    );
+    await coord.getByRole("button", { name: "Delete draft" }).click();
+    await coord.getByRole("button", { name: "Yes, delete" }).click();
+    await coord.getByText("Nothing recorded yet.").waitFor();
     await reviewer.reload();
     await reviewer.getByRole("button", { name: /Consent withdrawn/ }).click();
     await reviewer.getByText("their details are not shown").waitFor();

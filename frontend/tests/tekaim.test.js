@@ -5,9 +5,11 @@ import {
   consentProblem,
   emptyConsent,
   emptyProfile,
+  isAnswered,
   profilePayload,
   profileProblem,
   profileToForm,
+  sectionProgress,
   toggle,
 } from "../src/utils/tekaim.js";
 
@@ -73,4 +75,17 @@ test("blank answers stay blank, zero stays zero", () => {
 test("toggle adds and removes", () => {
   assert.deepEqual(toggle([1], 2), [1, 2]);
   assert.deepEqual(toggle([1, 2], 1), [2]);
+});
+test("zero counts as answered, blanks and empty rows do not", () => {
+  for (const value of [0, "x", ["May"], [{}, { amount: 0 }]])
+    assert.equal(isAnswered(value), true);
+  for (const value of ["", " ", null, undefined, [], [{}], [{ name: " " }]])
+    assert.equal(isAnswered(value), false);
+});
+test("section progress", () => {
+  const section = { questions: [{ id: "a" }, { id: "b" }] };
+  assert.deepEqual(sectionProgress(section, { a: "x", c: "y" }), {
+    answered: 1,
+    total: 2,
+  });
 });

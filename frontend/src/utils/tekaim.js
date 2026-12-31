@@ -79,3 +79,15 @@ export function profileProblem(form, attribution) {
     return "Years of experience must be a whole number from 0 to 90.";
   return "";
 }
+// Zero is an answer; blank text, empty lists and blank rows are not.
+export function isAnswered(value) {
+  if (Array.isArray(value)) return value.some(isAnswered);
+  if (value && typeof value === "object")
+    return Object.values(value).some(isAnswered);
+  if (typeof value === "string") return value.trim() !== "";
+  return value !== null && value !== undefined;
+}
+export function sectionProgress(section, answers) {
+  const done = section.questions.filter((q) => isAnswered(answers[q.id]));
+  return { answered: done.length, total: section.questions.length };
+}

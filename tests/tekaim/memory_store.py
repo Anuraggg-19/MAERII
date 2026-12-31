@@ -10,7 +10,7 @@ class MemoryStore:
     """Same contract as Neo4jStore, so rules can be tested without a database."""
 
     def __init__(self):
-        self.users, self.sessions, self.profiles = {}, {}, {}
+        self.users, self.sessions, self.profiles, self.contributions = {}, {}, {}, {}
 
     def create_user(self, user):
         if user["username"] in self.users:
@@ -80,3 +80,27 @@ class MemoryStore:
         profile["consents"].append({**consent, "version": version})
         profile["updated_at"] = now
         return self.get_profile(profile_id)
+
+    def create_contribution(self, contribution):
+        self.contributions[contribution["contribution_id"]] = copy.deepcopy(contribution)
+        return self.get_contribution(contribution["contribution_id"])
+
+    def get_contribution(self, contribution_id):
+        return copy.deepcopy(self.contributions.get(contribution_id))
+
+    def list_contributions(self, profile_id):
+        found = [copy.deepcopy(c) for c in self.contributions.values() if c["profile_id"] == profile_id]
+        return sorted(found, key=lambda c: c["updated_at"], reverse=True)
+
+    def save_draft(self, contribution_id, revision, changes):
+        current = self.contributions.get(contribution_id)
+        if not current or current["revision"] != revision or current["status"] != "draft":
+            return None
+        current.update(copy.deepcopy(changes), revision=revision + 1)
+        return self.get_contribution(contribution_id)
+
+    def delete_draft(self, contribution_id):
+        if self.contributions.get(contribution_id, {}).get("status") != "draft":
+            return False
+        del self.contributions[contribution_id]
+        return True
