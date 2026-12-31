@@ -19,6 +19,7 @@ CONSTRAINTS = {
     "tekaim_consent": ("TekaimConsent", "consent_id"),
     "tekaim_contribution": ("TekaimContribution", "contribution_id"),
     "tekaim_media": ("TekaimMedia", "media_id"),
+    "tekaim_event": ("TekaimEvent", "event_id"),
 }
 
 
@@ -234,7 +235,7 @@ class Neo4jStore:
         return rows[0] if rows else None
 
     def delete_draft(self, contribution_id: str) -> Optional[list[str]]:
-        """Delete a draft with its media records. Returns the media IDs, or None if it is not a draft."""
+        """Delete a draft with its media records and history. Returns the media IDs, or None if it is not a draft."""
         rows = self._run(
             """
             MATCH (c:TekaimContribution {contribution_id: $id})
@@ -242,7 +243,9 @@ class Neo4jStore:
             WITH c WHERE c.status = 'draft'
             OPTIONAL MATCH (c)-[:HAS_MEDIA]->(m:TekaimMedia)
             WITH c, collect(m) AS media, collect(m.media_id) AS media_ids
-            FOREACH (m IN media | DETACH DELETE m)
+            OPTIONAL MATCH (c)-[:HAS_EVENT]->(e:TekaimEvent)
+            WITH c, media, media_ids, collect(e) AS events
+            FOREACH (n IN media + events | DETACH DELETE n)
             DETACH DELETE c
             RETURN media_ids
             """,
@@ -285,7 +288,9 @@ class Neo4jStore:
     def set_media_private(self, media_id: str, private: bool) -> Optional[dict]:
         rows = self._media(
             """
-            MATCH (:TekaimContribution {status: 'draft'})-[:HAS_MEDIA]->(m:TekaimMedia {media_id: $id})
+            MATCH (c:TekaimContribution)-[:HAS_MEDIA]->(m:TekaimMedia {media_id: $id})
+            SET c.write_lock = randomUUID()
+            WITH c, m WHERE c.status = 'draft'
             SET m.private = $private
             """,
             id=media_id, private=private,
@@ -295,9 +300,71 @@ class Neo4jStore:
     def delete_media(self, media_id: str) -> bool:
         return bool(self._run(
             """
-            MATCH (:TekaimContribution {status: 'draft'})-[:HAS_MEDIA]->(m:TekaimMedia {media_id: $id})
+            MATCH (c:TekaimContribution)-[:HAS_MEDIA]->(m:TekaimMedia {media_id: $id})
+            SET c.write_lock = randomUUID()
+            WITH c, m WHERE c.status = 'draft'
             DETACH DELETE m
             RETURN true AS deleted
             """,
             id=media_id,
         ))
+
+    # ── Review ──────────────────────────────────────────────────────────────
+
+    def material_facts(self, mfp_id: int) -> dict:
+        rows = self._run(
+            """
+            MATCH (m:Material {mfp_id: $id})
+            RETURN m.scientific_name AS scientific_name, [(m)-[:AVAILABLE_IN]->(s:State) | s.name] AS states
+            """,
+            id=mfp_id,
+        )
+        return rows[0] if rows else {"scientific_name": None, "states": []}
+
+    def transition(
+        self, contribution_id: str, allowed: list[str], revision: int, changes: dict, event: dict,
+    ) -> Optional[dict]:
+        """Change status and write the history entry together, or do neither."""
+        rows = self._contributions(
+            """
+            MATCH (c:TekaimContribution {contribution_id: $id})
+            SET c.write_lock = randomUUID()
+            WITH c WHERE c.status IN $allowed AND c.revision = $revision
+            OPTIONAL MATCH (c)-[:HAS_EVENT]->(old:TekaimEvent)
+            WITH c, count(old) + 1 AS number
+            CREATE (c)-[:HAS_EVENT]->(e:TekaimEvent)
+            SET e = $event, e.number = number, e.revision = $revision, c += $changes
+            """,
+            id=contribution_id, allowed=allowed, revision=revision, changes=changes, event=event,
+        )
+        return rows[0] if rows else None
+
+    def list_events(self, contribution_id: str) -> list[dict]:
+        rows = self._run(
+            """
+            MATCH (:TekaimContribution {contribution_id: $id})-[:HAS_EVENT]->(e:TekaimEvent)
+            RETURN e {.*} AS event ORDER BY e.number
+            """,
+            id=contribution_id,
+        )
+        return [row["event"] for row in rows]
+
+    def list_submitted(self, mfp_id: Optional[int] = None) -> list[dict]:
+        return self._contributions(
+            """
+            MATCH (c:TekaimContribution)
+            WHERE c.status <> 'draft' AND ($mfp_id IS NULL OR c.mfp_id = $mfp_id)
+            """,
+            mfp_id=mfp_id,
+        )
+
+    def contributions_sharing_files(self, contribution_id: str) -> list[str]:
+        rows = self._run(
+            """
+            MATCH (:TekaimContribution {contribution_id: $id})-[:HAS_MEDIA]->(m:TekaimMedia)
+            MATCH (other:TekaimMedia {sha256: m.sha256}) WHERE other.contribution_id <> $id
+            RETURN DISTINCT other.contribution_id AS id
+            """,
+            id=contribution_id,
+        )
+        return [row["id"] for row in rows]

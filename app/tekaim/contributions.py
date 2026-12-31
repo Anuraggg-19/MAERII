@@ -60,7 +60,8 @@ class ContributionService:
         roles = [role for role in profile["contributor_types"] if role in roles]
         if not roles:
             raise ProfileError("Choose at least one kind of work from the profile")
-        if len(self.store.list_contributions(profile_id)) >= MAX_OPEN_DRAFTS:
+        drafts = [c for c in self.store.list_contributions(profile_id) if c["status"] == "draft"]
+        if len(drafts) >= MAX_OPEN_DRAFTS:
             raise ProfileError(f"This contributor already has {MAX_OPEN_DRAFTS} drafts. Finish or delete one first")
         now = _now()
         return self._view(self.store.create_contribution({

@@ -184,7 +184,8 @@ def test_media_is_private_to_the_recorder(draft, login):
     url = f"/api/tekaim/media/{upload(client, item, PDF).json()['media']['media_id']}"
     for username, status in (("coord2", 404), ("expert", 404), ("reviewer", 403), ("admin", 403)):
         other = login(username)
-        assert other.get(url).status_code == status
+        # Reviewers may open files, but never those of a draft.
+        assert other.get(url).status_code == (404 if username == "reviewer" else status)
         assert other.delete(url).status_code == status
         assert other.patch(url, json={"private": False}).status_code == status
         assert upload(other, item, MP3).status_code == status

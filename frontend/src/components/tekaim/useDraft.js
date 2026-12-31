@@ -73,5 +73,12 @@ export function useDraft(contribution) {
       save();
     };
   }, []);
-  return { draft, change, save, status, error };
+  return {
+    draft,
+    change,
+    save,
+    status,
+    error,
+    revision: () => revision.current,
+  };
 }

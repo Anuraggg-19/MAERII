@@ -7,7 +7,7 @@ const blank = { stage: "", caption: "", private: false, people_agreed: false };
 const ACCEPT =
   "image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,audio/*,application/pdf";
 
-function Preview({ item, name }) {
+export function Preview({ item, name }) {
   const src = "/api/tekaim/media/" + item.media_id;
   if (item.kind === "photo") return <img src={src} alt={name} loading="lazy" />;
   if (item.kind === "video")

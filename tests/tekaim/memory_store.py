@@ -4,6 +4,7 @@ import copy
 from app.tekaim.store import DuplicateProfile, DuplicateUser
 
 MATERIALS = {6: "Mahua seed", 10: "Rangeeni Lac", 25: "Mahua Flowers (dried)"}
+FACTS = {"scientific_name": "Madhuca longifolia", "states": ["Odisha", "Jharkhand"]}
 
 
 class MemoryStore:
@@ -11,7 +12,7 @@ class MemoryStore:
 
     def __init__(self):
         self.users, self.sessions, self.profiles, self.contributions = {}, {}, {}, {}
-        self.media = {}
+        self.media, self.events = {}, {}
 
     def create_user(self, user):
         if user["username"] in self.users:
@@ -107,6 +108,7 @@ class MemoryStore:
         media_ids = [m["media_id"] for m in self.list_media(contribution_id)]
         for media_id in media_ids:
             del self.media[media_id]
+        self.events.pop(contribution_id, None)
         return media_ids
 
     def _draft_media(self, media_id):
@@ -134,3 +136,27 @@ class MemoryStore:
 
     def delete_media(self, media_id):
         return bool(self._draft_media(media_id) and self.media.pop(media_id))
+
+    def material_facts(self, mfp_id):
+        return copy.deepcopy(FACTS)
+
+    def transition(self, contribution_id, allowed, revision, changes, event):
+        current = self.contributions.get(contribution_id)
+        if not current or current["status"] not in allowed or current["revision"] != revision:
+            return None
+        current.update(changes)
+        events = self.events.setdefault(contribution_id, [])
+        events.append({**event, "number": len(events) + 1, "revision": revision})
+        return self.get_contribution(contribution_id)
+
+    def list_events(self, contribution_id):
+        return copy.deepcopy(self.events.get(contribution_id, []))
+
+    def list_submitted(self, mfp_id=None):
+        return [copy.deepcopy(c) for c in self.contributions.values()
+                if c["status"] != "draft" and mfp_id in (None, c["mfp_id"])]
+
+    def contributions_sharing_files(self, contribution_id):
+        mine = {m["sha256"] for m in self.list_media(contribution_id)}
+        return list({m["contribution_id"] for m in self.media.values()
+                     if m["sha256"] in mine and m["contribution_id"] != contribution_id})

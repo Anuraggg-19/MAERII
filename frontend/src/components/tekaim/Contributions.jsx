@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { tekaimRequest } from "../../services/api";
 import { ErrorBox, Loading, Section } from "../common";
+import { StatusBadge } from "./KnowledgeView";
 import { Choices, FormError, useSubmit } from "./fields";
 
 function StartForm({ profile, options, open, cancel }) {
@@ -97,8 +98,7 @@ export default function Contributions({ profile, options, open }) {
         {(items || []).map((c) => (
           <li className="tk-heading" key={c.contribution_id}>
             <div>
-              <strong>{c.material}</strong>{" "}
-              <span className="tk-badge">Draft</span>
+              <strong>{c.material}</strong> <StatusBadge status={c.status} />
               <div className="tk-hint">
                 {c.roles.map((r) => options.contributor_types[r]).join(", ")} ·
                 last saved {new Date(c.updated_at).toLocaleString("en-IN")}
@@ -123,21 +123,23 @@ export default function Contributions({ profile, options, open }) {
               </div>
             ) : (
               <div className="tk-actions">
-                {active && (
+                {(active || c.status !== "draft") && (
                   <button
                     className="plain-button"
                     disabled={busy}
                     onClick={() => show(c.contribution_id)}
                   >
-                    Continue
+                    {c.status === "draft" ? "Continue" : "View"}
                   </button>
                 )}
-                <button
-                  className="plain-button"
-                  onClick={() => setConfirming(c.contribution_id)}
-                >
-                  Delete draft
-                </button>
+                {c.status === "draft" && (
+                  <button
+                    className="plain-button"
+                    onClick={() => setConfirming(c.contribution_id)}
+                  >
+                    Delete draft
+                  </button>
+                )}
               </div>
             )}
           </li>

@@ -7,6 +7,8 @@ import { Field, FormError, useSubmit } from "./fields";
 import { ConsentForm, EditForm, RegisterForm } from "./ProfileForms";
 import Questionnaire from "./Questionnaire";
 import { flushDraft } from "./useDraft";
+import ContributionView from "./ContributionView";
+import Reviews from "./Reviews";
 import ProfileView, { ConsentBadge, profileName } from "./ProfileView";
 
 function Login({ done }) {
@@ -115,12 +117,21 @@ function Profiles({ user, options }) {
         cancel={back}
       />
     );
+  if (profile && contribution && contribution.status !== "draft")
+    return (
+      <ContributionView
+        contribution={contribution}
+        options={options}
+        close={() => setContribution(null)}
+      />
+    );
   if (profile && contribution)
     return (
       <Questionnaire
         key={contribution.contribution_id + contribution.revision}
         contribution={contribution}
         options={options}
+        own={expert}
         close={() => setContribution(null)}
         reload={async () => {
           try {
@@ -200,6 +211,8 @@ function Profiles({ user, options }) {
   );
 }
 
+const home = (user) => (user.role === "reviewer" ? "reviews" : "experts");
+
 export default function TekaimPage() {
   const [user, setUser] = useState(undefined);
   const [options, setOptions] = useState(null);
@@ -212,7 +225,7 @@ export default function TekaimPage() {
       const current = loggedIn || (await tekaimRequest("me")).user;
       setOptions(await tekaimRequest("options"));
       setNotice("");
-      setTab("experts");
+      setTab(home(current));
       setUser(current);
     } catch (e) {
       if (e.status === 401) setUser(null);
@@ -249,10 +262,11 @@ export default function TekaimPage() {
           Logged in as <strong>{user.display_name}</strong>
         </span>
         <div className="tk-actions">
-          {user.role === "admin" &&
+          {(user.role === "admin" || user.role === "reviewer") &&
             [
+              ...(user.role === "reviewer" ? [["reviews", "Reviews"]] : []),
               ["experts", "Experts"],
-              ["accounts", "Accounts"],
+              ...(user.role === "admin" ? [["accounts", "Accounts"]] : []),
             ].map(([id, label]) => (
               <button
                 key={id}
@@ -276,9 +290,11 @@ export default function TekaimPage() {
         <PasswordForm
           done={(message) => {
             setNotice(message);
-            setTab("experts");
+            setTab(home(user));
           }}
         />
+      ) : tab === "reviews" ? (
+        <Reviews options={options} />
       ) : tab === "accounts" ? (
         <Accounts me={user} />
       ) : (

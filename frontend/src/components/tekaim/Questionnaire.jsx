@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { sectionProgress, toggle } from "../../utils/tekaim";
 import { Choices, Field, Select } from "./fields";
 import Media from "./Media";
+import SubmitStep from "./SubmitStep";
 import { useDraft } from "./useDraft";
 
 const asOptions = (list) => Object.fromEntries(list.map((x) => [x, x]));
@@ -140,14 +141,20 @@ function SaveStatus({ status, error, save, reload }) {
 export default function Questionnaire({
   contribution,
   options,
+  own,
   close,
   reload,
 }) {
   const { sections } = contribution;
   const [step, setStep] = useState(0);
-  const { draft, change, save, status, error } = useDraft(contribution);
+  const { draft, change, save, status, error, revision } =
+    useDraft(contribution);
+  const returned = (contribution.events || []).findLast(
+    (e) => e.action === "return",
+  );
   const [media, setMedia] = useState(contribution.media);
-  const last = sections.length;
+  const files = sections.length;
+  const last = files + 1;
   const heading = useRef(null);
   const moved = useRef(false);
   useEffect(() => {
@@ -167,6 +174,12 @@ export default function Questionnaire({
         Answer what you can and skip the rest. Answers save on their own, and
         you can come back later.
       </p>
+      {returned && (
+        <div className="tk-error" role="note">
+          <strong>The reviewer asked for changes:</strong>
+          <p className="tk-answer">{returned.note}</p>
+        </div>
+      )}
       <nav className="tk-steps" aria-label="Sections">
         {sections.map((s, index) => {
           const { answered, total } = sectionProgress(s, draft.answers);
@@ -188,18 +201,43 @@ export default function Questionnaire({
         <button
           type="button"
           className="plain-button"
-          aria-current={step === last ? "step" : undefined}
-          onClick={() => setStep(last)}
+          aria-current={step === files ? "step" : undefined}
+          onClick={() => setStep(files)}
         >
           Photos and files
           <span className="tk-hint">{media.length} added</span>
         </button>
+        <button
+          type="button"
+          className="plain-button"
+          aria-current={step === last ? "step" : undefined}
+          onClick={() => setStep(last)}
+        >
+          Check and submit
+          <span className="tk-hint">Last step</span>
+        </button>
       </nav>
       <section className="section-card tk-card">
         <h3 ref={heading} tabIndex="-1">
-          {section ? section.title : "Photos and files"}
+          {section
+            ? section.title
+            : step === files
+              ? "Photos and files"
+              : "Check and submit"}
         </h3>
-        {!section && (
+        {step === last && (
+          <SubmitStep
+            contribution={contribution}
+            own={own}
+            save={save}
+            revision={revision}
+            openSection={(id) =>
+              setStep(sections.findIndex((s) => s.id === id))
+            }
+            done={close}
+          />
+        )}
+        {step === files && (
           <Media
             contribution={contribution}
             media={media}

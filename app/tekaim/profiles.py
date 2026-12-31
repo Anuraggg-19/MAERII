@@ -110,6 +110,10 @@ class ProfileService:
         view = {field: profile.get(field) for field in FIELDS}
         if user["role"] == "reviewer":
             view["contact"] = None
+            if profile.get("owner_user_id"):
+                # An expert's own username could reveal who they are.
+                profile = {**profile, "consents": [{**c, "recorded_by": "the contributor"} for c in profile["consents"]]}
+                consent = current_consent(profile)
             if consent["status"] == "withdrawn":
                 view = dict.fromkeys(FIELDS)
             elif consent["attribution"] != "named":

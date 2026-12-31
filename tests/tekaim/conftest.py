@@ -12,7 +12,7 @@ from app.tekaim.accounts import AccountService
 from app.tekaim.config import Settings
 from app.tekaim.router import get_service
 from app.tekaim.store import Neo4jStore
-from tests.tekaim.memory_store import MATERIALS, MemoryStore
+from tests.tekaim.memory_store import FACTS, MATERIALS, MemoryStore
 
 LOGIN_PASSWORD = "forest-honey-1"
 TEST_URI = os.getenv("TEKAIM_TEST_NEO4J_URI", "")
@@ -60,6 +60,11 @@ def store(request):
             "UNWIND $rows AS row CREATE (:Material {mfp_id: row[0], name: row[1]})",
             rows=[list(row) for row in MATERIALS.items()],
         ).consume()
+        db.run(
+            "MATCH (m:Material) SET m.scientific_name = $name WITH m UNWIND $states AS state "
+            "MERGE (s:State {name: state}) MERGE (m)-[:AVAILABLE_IN]->(s)",
+            name=FACTS["scientific_name"], states=FACTS["states"],
+        ).consume()
 
     @contextmanager
     def session():
@@ -76,7 +81,7 @@ def login(store):
     app.dependency_overrides[get_service] = lambda: service
     for username, role in (
         ("expert", "expert"), ("expert2", "expert"), ("coord", "coordinator"),
-        ("coord2", "coordinator"), ("reviewer", "reviewer"), ("admin", "admin"),
+        ("coord2", "coordinator"), ("reviewer", "reviewer"), ("reviewer2", "reviewer"), ("admin", "admin"),
     ):
         service.create_user(username, username, role, LOGIN_PASSWORD)
 

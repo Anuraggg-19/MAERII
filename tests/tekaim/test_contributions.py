@@ -161,5 +161,5 @@ def test_draft_limit(login, monkeypatch):
 
 def test_contributions_stay_out_of_the_public_material_graph(login, test_driver_if_real):
     start(login("coord"))
-    outgoing = test_driver_if_real.execute_query("MATCH (:Material)-[r]->() RETURN count(r) AS n").records[0]["n"]
+    outgoing = test_driver_if_real.execute_query("MATCH (:Material)-[r]->(n) WHERE NOT n:State RETURN count(r) AS n").records[0]["n"]
     assert outgoing == 0

@@ -285,6 +285,8 @@ async function main() {
     // Reviewer: sees the record but never the private name.
     const reviewer = await open();
     await login(reviewer, "rev");
+    await reviewer.getByText("Nothing here").waitFor();
+    await reviewer.getByRole("button", { name: "Experts", exact: true }).click();
     await reviewer.getByRole("button", { name: /Unnamed contributor/ }).click();
     await reviewer.getByText("Sample District").waitFor();
     assert.ok(!(await reviewer.content()).includes("Private Name"));
@@ -292,6 +294,83 @@ async function main() {
       await reviewer.getByRole("button", { name: "Edit profile" }).count(),
       0,
     );
+
+    // Submit: problems block it, then it is locked and reaches the reviewer.
+    await coord.getByRole("button", { name: "Continue" }).click();
+    await coord.getByRole("button", { name: /Check and submit/ }).click();
+    await coord.getByText("Choose which part of the plant").waitFor();
+    await coord.getByText("Complete cost 1").waitFor();
+    assert.ok(
+      await coord
+        .getByRole("button", { name: "Submit for review" })
+        .isDisabled(),
+    );
+    await check(coord, "submit-blocked");
+    await coord.getByRole("button", { name: /Costs and selling/ }).click();
+    await coord.getByRole("button", { name: "Remove cost 1" }).click();
+    await coord.getByRole("button", { name: /The material/ }).click();
+    await coord.getByLabel("Which part is this about?").selectOption("Flowers");
+    await coord.getByRole("button", { name: /Check and submit/ }).click();
+    await coord.getByText("Ready to submit").waitFor();
+    await coord.getByLabel(/I read the answers back/).check();
+    await coord.getByRole("button", { name: "Submit for review" }).click();
+    await coord.getByText("Waiting for review").waitFor();
+    assert.equal(
+      await coord.getByRole("button", { name: "Delete draft" }).count(),
+      0,
+    );
+
+    // Reviewer returns it with a reason; the contributor sees why and resubmits.
+    async function openReview() {
+      await reviewer.getByRole("button", { name: "Experts", exact: true }).click();
+      await reviewer.getByRole("button", { name: "Reviews" }).click();
+      await reviewer
+        .getByRole("button", { name: /Mahua Flowers.*Unnamed/ })
+        .last()
+        .click();
+    }
+    await openReview();
+    await reviewer.getByText("Sample method").waitFor();
+    await reviewer.getByRole("img", { name: "महुआ sample" }).waitFor();
+    assert.ok(!(await reviewer.content()).includes("Private Name"));
+    await reviewer.getByRole("button", { name: "Start review" }).click();
+    await reviewer.getByRole("button", { name: "Return for changes" }).click();
+    await reviewer.getByText("Write a reason").waitFor();
+    await reviewer
+      .getByLabel("Note to the contributor")
+      .fill("Please add drying");
+    await check(reviewer, "review");
+    await reviewer.setViewportSize({ width: 375, height: 740 });
+    await check(reviewer, "review-phone");
+    await reviewer.setViewportSize({ width: 1280, height: 900 });
+    await reviewer.getByRole("button", { name: "Return for changes" }).click();
+    await reviewer.getByText("Nothing here").waitFor();
+    await coord.reload();
+    await coord.getByRole("button", { name: /Private Name/ }).click();
+    await coord.getByRole("button", { name: "Continue" }).click();
+    await coord.getByText("Please add drying").waitFor();
+    await coord.getByRole("button", { name: /Cleaning, drying/ }).click();
+    await coord.getByLabel("How do you dry it?").fill("Sample drying");
+    await coord.getByRole("button", { name: /Check and submit/ }).click();
+    await coord.getByLabel(/I read the answers back/).check();
+    await coord.getByRole("button", { name: "Submit for review" }).click();
+    await coord.getByText("Waiting for review").waitFor();
+    await openReview();
+    await reviewer.getByText("Sample drying").waitFor();
+    await reviewer.getByRole("button", { name: "Start review" }).click();
+    await reviewer.getByRole("button", { name: "Verify" }).click();
+    await reviewer
+      .locator(".tk-heading .tk-badge", { hasText: "Verified" })
+      .waitFor();
+    await coord.reload();
+    await coord.getByRole("button", { name: /Private Name/ }).click();
+    await coord.getByRole("button", { name: "View" }).click();
+    await coord.getByText("Returned for changes").waitFor();
+    await check(coord, "verified");
+    await coord.getByRole("button", { name: "← Back to profile" }).click();
+    await coord.getByRole("button", { name: "Add knowledge" }).click();
+    await coord.getByRole("button", { name: "Start questionnaire" }).click();
+    await coord.getByRole("button", { name: "Save and close" }).click();
 
     // Withdrawal takes effect for the reviewer.
     await coord.getByRole("button", { name: "Withdraw consent" }).click();
@@ -303,8 +382,13 @@ async function main() {
     );
     await coord.getByRole("button", { name: "Delete draft" }).click();
     await coord.getByRole("button", { name: "Yes, delete" }).click();
-    await coord.getByText("Nothing recorded yet.").waitFor();
+    await coord
+      .getByRole("button", { name: "Delete draft" })
+      .waitFor({ state: "detached" });
     await reviewer.reload();
+    await reviewer.getByText("Nothing here").waitFor();
+    await reviewer.getByRole("button", { name: "Verified (0)" }).waitFor();
+    await reviewer.getByRole("button", { name: "Experts", exact: true }).click();
     await reviewer.getByRole("button", { name: /Consent withdrawn/ }).click();
     await reviewer.getByText("their details are not shown").waitFor();
 

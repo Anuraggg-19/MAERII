@@ -210,3 +210,29 @@
   display: inline-block;
   text-decoration: none;
 }
+.tk-stack {
+  display: grid;
+  gap: 16px;
+}
+.tk-answer {
+  white-space: pre-wrap;
+}
+.tk-private {
+  display: inline-block;
+  margin-bottom: 10px;
+}
+.tk-checks {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  list-style: none;
+}
+.tk-checks li {
+  padding: 8px 12px;
+  border-left: 3px solid var(--amber);
+  background: var(--amber-bg);
+}
+.tk-checks li.problem {
+  border-color: var(--red);
+  background: var(--red-bg);
+}

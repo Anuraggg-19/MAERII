@@ -15,10 +15,11 @@ from pydantic import BaseModel, Field
 
 from .accounts import AccountError, AccountService, LoginFailed
 from .config import Settings
-from .contributions import Conflict, ContributionService
+from .contributions import Conflict
 from .media import EXTENSIONS, Incoming, LocalFiles
 from .options import as_dict
 from .profiles import NotFound, ProfileService
+from .reviews import ReviewService
 from .store import Neo4jStore
 
 COOKIE = "maerii_tekaim"
@@ -45,7 +46,7 @@ class SafeErrorRoute(APIRoute):
             except NotFound:
                 raise HTTPException(404, "Not found") from None
             except Conflict:
-                raise HTTPException(409, "This draft was changed somewhere else") from None
+                raise HTTPException(409, "This was changed somewhere else. Open it again to see the latest version") from None
             except LoginFailed:
                 raise HTTPException(
                     401, "Incorrect username or password, or too many attempts. Try again later."
@@ -290,27 +291,27 @@ class DraftBody(BaseModel):
     restricted_sections: list[str] = Field(default_factory=list, max_length=20)
 
 
-def get_contributions(service: AccountService = Depends(get_service)) -> ContributionService:
-    return ContributionService(service.store, LocalFiles(service.settings.media_dir))
+def get_reviews(service: AccountService = Depends(get_service)) -> ReviewService:
+    return ReviewService(service.store, LocalFiles(service.settings.media_dir))
 
 
 @router.post("/contributions", status_code=201)
 def create_contribution(
-    body: NewContribution, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+    body: NewContribution, user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
 ):
     return {"contribution": service.create(user, body.profile_id, body.mfp_id, body.roles)}
 
 
 @router.get("/profiles/{profile_id}/contributions")
 def list_contributions(
-    profile_id: str, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+    profile_id: str, user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
 ):
     return {"contributions": service.list(user, profile_id)}
 
 
 @router.get("/contributions/{contribution_id}")
 def get_contribution(
-    contribution_id: str, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+    contribution_id: str, user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
 ):
     return {"contribution": service.get(user, contribution_id)}
 
@@ -318,14 +319,14 @@ def get_contribution(
 @router.put("/contributions/{contribution_id}")
 def save_contribution(
     contribution_id: str, body: DraftBody,
-    user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+    user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
 ):
     return {"contribution": service.save(user, contribution_id, body.revision, body.answers, body.restricted_sections)}
 
 
 @router.delete("/contributions/{contribution_id}")
 def delete_contribution(
-    contribution_id: str, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+    contribution_id: str, user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
 ):
     service.delete(user, contribution_id)
     return {"deleted": True}
@@ -340,7 +341,7 @@ class MediaChange(BaseModel):
 @router.post("/contributions/{contribution_id}/media", status_code=201)
 async def upload_media(
     contribution_id: str, request: Request, stage: str, private: bool = False, people_agreed: bool = False,
-    user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+    user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
 ):
     """The body is the file itself. The caption is a header so it stays out of server access logs."""
     caption = unquote(request.headers.get("x-caption", ""))
@@ -361,7 +362,8 @@ async def upload_media(
 
 @router.get("/media/{media_id}")
 def open_media(
-    media_id: str, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+    media_id: str, user: dict = Depends(require_role("expert", "coordinator", "reviewer")),
+    service: ReviewService = Depends(get_reviews),
 ):
     media, path = service.open_media(user, media_id)
     return FileResponse(
@@ -377,14 +379,63 @@ def open_media(
 @router.patch("/media/{media_id}")
 def change_media(
     media_id: str, body: MediaChange,
-    user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+    user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
 ):
     return {"media": service.set_media_private(user, media_id, body.private)}
 
 
 @router.delete("/media/{media_id}")
 def delete_media(
-    media_id: str, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+    media_id: str, user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
 ):
     service.delete_media(user, media_id)
     return {"deleted": True}
+
+
+# ── Submitting and review ───────────────────────────────────────────────────
+
+class SubmitBody(BaseModel):
+    revision: int
+    confirmed: bool = False
+
+
+class DecisionBody(BaseModel):
+    action: Literal["start", "verify", "return", "reject"]
+    revision: int
+    note: str = Field(default="", max_length=4000)
+
+
+reviewer = require_role("reviewer")
+
+
+@router.get("/contributions/{contribution_id}/checks")
+def check_contribution(
+    contribution_id: str, user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
+):
+    return {"checks": service.check(user, contribution_id)}
+
+
+@router.post("/contributions/{contribution_id}/submit")
+def submit_contribution(
+    contribution_id: str, body: SubmitBody,
+    user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
+):
+    return {"contribution": service.submit(user, contribution_id, body.revision, body.confirmed)}
+
+
+@router.get("/reviews")
+def review_queue(user: dict = Depends(reviewer), service: ReviewService = Depends(get_reviews)):
+    return {"reviews": service.queue(user)}
+
+
+@router.get("/reviews/{contribution_id}")
+def open_review(contribution_id: str, user: dict = Depends(reviewer), service: ReviewService = Depends(get_reviews)):
+    return {"review": service.review(user, contribution_id)}
+
+
+@router.post("/reviews/{contribution_id}/decision")
+def decide_review(
+    contribution_id: str, body: DecisionBody,
+    user: dict = Depends(reviewer), service: ReviewService = Depends(get_reviews),
+):
+    return service.decide(user, contribution_id, body.action, body.revision, body.note)
