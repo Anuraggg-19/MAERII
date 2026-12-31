@@ -89,6 +89,8 @@ One more verified sample is marked "Only the MAERII team". It never appears in a
 
 To reset between demonstrations, remove the samples and add them again.
 
+To show a comparison: as `rev`, open the verified account from Jharkhand. MAERII points out that it dries for 6 days under a roof while another dries for 4 days in the sun, and that both may be right. Use **Record a decision**.
+
 To show a correction: as `coord`, open a verified sample, choose **Start correction**, change an answer and submit. Ask again: the old answer is still used. Verify it as `rev`, who sees the before and after, and ask once more. To show feedback, use **Report this** in an answer while logged in as `coord`, then open **Feedback** as `rev`.
 
 Also worth showing: on the flowers page, ask **How do I dry Mahua seeds?** MAERII offers the seed page instead of mixing them up. Ask about a railway timetable, and it declines.
@@ -107,7 +109,7 @@ python scripts/tekaim_demo.py remove
 
 - Offline use, and languages other than English in the forms.
 - Expert knowledge inside What to Make, Market Prices, Business Plan or the assistant.
-- Finding the same knowledge written in different words or languages.
+- Recognising the same knowledge in every wording or language: the reviewer gets hints from a list of common words only.
 - Reading full published papers: published statements come from short search excerpts.
 - Uploaded files stay on the computer that runs MAERII.
 

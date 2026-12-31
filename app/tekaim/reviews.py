@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import checks, questions, versions
+from .compare import compare
 from .contributions import Conflict, ContributionService
 from .evidence import personal_passages
 from .profiles import NotFound, ProfileError, _now, current_consent
@@ -23,6 +24,9 @@ DECISIONS = {
     "hold": (("verified",), "on_hold", True),
     "release": (("on_hold",), "verified", True),
 }
+
+# What a reviewer can record about two accounts. None of these changes or deletes either one.
+COMPARISONS = ("distinct", "duplicate", "unresolved")
 
 
 class ReviewService(ContributionService):
@@ -201,6 +205,7 @@ class ReviewService(ContributionService):
         answers = json.loads(contribution["answers_json"])
         profiles, related = self._consenting(), []
         same_file = set(self.store.contributions_sharing_files(contribution_id))
+        decided = {tuple(c["entry_ids"]): c for c in self.store.list_comparisons(contribution["mfp_id"])}
         for other in self.store.list_submitted(contribution["mfp_id"]):
             if other["profile_id"] not in profiles or other["status"] == "superseded" \
                     or versions.entry_id(other) == versions.entry_id(contribution):
@@ -208,11 +213,16 @@ class ReviewService(ContributionService):
             related.append({
                 **{key: other[key] for key in ("contribution_id", "status", "state", "district", "submitted_at")},
                 "same_contributor": other["profile_id"] == contribution["profile_id"],
-                "flags": checks.compare(
-                    answers, json.loads(other["answers_json"]), other["contribution_id"] in same_file
+                "version": versions.number(other),
+                "can_compare": self._may_decide(user, contribution, profile)
+                    and self._may_decide(user, other, profiles[other["profile_id"]]),
+                "flags": compare(
+                    answers, json.loads(other["answers_json"]), other["contribution_id"] in same_file, (contribution, other),
                 ),
+                **self._comparison(contribution, other, decided),
             })
-        related.sort(key=lambda item: not item["flags"])
+        # Accounts that still need a decision come first.
+        related.sort(key=lambda item: (not item["flags"], bool(item["decision"] and item["decision"]["current"])))
         view = self._view(contribution)
         view.update(self._summary(user, contribution, profile, {contribution["mfp_id"]: view["material"]}))
         view.update(
@@ -226,6 +236,42 @@ class ReviewService(ContributionService):
             changes=self._changes(contribution, contribution), versions=self._versions(contribution),
         )
         return view
+
+    @staticmethod
+    def _comparison(contribution: dict, other: dict, decided: dict) -> dict:
+        entries, basis = versions.pair(contribution, other)
+        saved = decided.get(tuple(entries))
+        return {
+            "basis": basis, "comparison_revision": saved["revision"] if saved else 0,
+            "decision": saved and {
+                "decision": saved["decision"],
+                # A decision about earlier text is kept, but has to be made again.
+                "current": saved["basis"] == basis,
+                "events": [{key: e[key] for key in ("action", "note", "at", "by")} for e in saved["events"]],
+            },
+        }
+
+    def compare_with(self, user: dict, contribution_id: str, other_id: str, decision: str, note: str, basis: str, revision: int) -> None:
+        """Record how two accounts relate. Both stay exactly as they are."""
+        note = note.strip()
+        (one, profile), (two, other_profile) = self._reviewable(contribution_id), self._reviewable(other_id)
+        entries, current = versions.pair(one, two)
+        if one["mfp_id"] != two["mfp_id"] or entries[0] == entries[1]:
+            raise NotFound()
+        if not (self._may_decide(user, one, profile) and self._may_decide(user, two, other_profile)):
+            raise ProfileError("You recorded one of these yourself, so another reviewer must decide")
+        if decision not in COMPARISONS:
+            raise ProfileError("Choose how the two accounts relate")
+        if not note or len(note) > MAX_NOTE:
+            raise ProfileError(f"Write a short reason, up to {MAX_NOTE} characters")
+        if basis != current or "superseded" in (one["status"], two["status"]):
+            raise Conflict()
+        event = {**self._event(user, decision, note), "basis": basis}
+        if not self.store.save_comparison({
+            "pair_id": "|".join(entries), "entry_ids": entries, "mfp_id": one["mfp_id"],
+            "decision": decision, "basis": basis, "updated_at": event["at"],
+        }, revision, event):
+            raise Conflict()
 
     def decide(self, user: dict, contribution_id: str, action: str, revision: int, note: str) -> dict:
         allowed, status, needs_note = DECISIONS[action]

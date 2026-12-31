@@ -24,6 +24,13 @@ def number(contribution: dict) -> int:
     return contribution.get("version") or 1
 
 
+def pair(a: dict, b: dict) -> tuple[list[str], str]:
+    """The two accounts, and exactly which text of each. Both are the same in either order."""
+    first, second = sorted((a, b), key=entry_id)
+    basis = "|".join(f"{c['contribution_id']}:{c['revision']}" for c in (first, second))
+    return [entry_id(first), entry_id(second)], basis
+
+
 def _text(question: dict, value) -> str:
     if value is None:
         return ""

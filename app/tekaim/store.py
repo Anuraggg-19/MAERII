@@ -21,6 +21,7 @@ CONSTRAINTS = {
     "tekaim_media": ("TekaimMedia", "media_id"),
     "tekaim_event": ("TekaimEvent", "event_id"),
     "tekaim_feedback": ("TekaimFeedback", "feedback_id"),
+    "tekaim_comparison": ("TekaimComparison", "pair_id"),
 }
 
 
@@ -185,9 +186,13 @@ class Neo4jStore:
                  collect(DISTINCT m) AS media, collect(DISTINCT m.media_id) AS media_ids, collect(DISTINCT e) AS events
             OPTIONAL MATCH (f:TekaimFeedback) WHERE f.contribution_id IN [c IN contributions | c.contribution_id]
             OPTIONAL MATCH (f)-[:HAS_EVENT]->(fe:TekaimEvent)
-            WITH profiles, media_ids, profiles + consents + contributions + media + events AS found,
+            WITH profiles, media_ids, contributions, profiles + consents + contributions + media + events AS found,
                  collect(DISTINCT f) + collect(DISTINCT fe) AS feedback
-            WITH size(profiles) AS count, media_ids, found + feedback AS nodes
+            OPTIONAL MATCH (x:TekaimComparison)
+            WHERE any(c IN contributions WHERE coalesce(c.entry_id, c.contribution_id) IN x.entry_ids)
+            OPTIONAL MATCH (x)-[:HAS_EVENT]->(xe:TekaimEvent)
+            WITH profiles, media_ids, found + feedback AS found, collect(DISTINCT x) + collect(DISTINCT xe) AS comparisons
+            WITH size(profiles) AS count, media_ids, found + comparisons AS nodes
             FOREACH (n IN nodes | DETACH DELETE n)
             RETURN count, media_ids
             """
@@ -417,6 +422,36 @@ class Neo4jStore:
             changes=changes, event=event, parent_event=parent_event,
         )
         return rows[0] if rows else None
+
+    # ── Comparisons decided by a reviewer ───────────────────────────────────
+
+    def save_comparison(self, comparison: dict, revision: int, event: dict) -> bool:
+        """Record a decision about two accounts, unless someone decided since `revision` was read."""
+        return bool(self._run(
+            """
+            MERGE (x:TekaimComparison {pair_id: $comparison.pair_id})
+            ON CREATE SET x.revision = 0, x.entry_ids = $comparison.entry_ids, x.mfp_id = $comparison.mfp_id
+            SET x.write_lock = randomUUID()
+            WITH x WHERE x.revision = $revision
+            SET x += $comparison, x.revision = $revision + 1
+            CREATE (x)-[:HAS_EVENT]->(e:TekaimEvent)
+            SET e = $event, e.number = $revision + 1
+            RETURN true AS saved
+            """,
+            comparison=comparison, revision=revision, event=event,
+        ))
+
+    def list_comparisons(self, mfp_id: int) -> list[dict]:
+        rows = self._run(
+            """
+            MATCH (x:TekaimComparison {mfp_id: $mfp_id})-[:HAS_EVENT]->(e:TekaimEvent)
+            WITH x, e ORDER BY e.number
+            WITH x, collect(e {.*}) AS events
+            RETURN x {.*, events: events} AS comparison
+            """,
+            mfp_id=mfp_id,
+        )
+        return [row["comparison"] for row in rows]
 
     # ── Feedback on answers ─────────────────────────────────────────────────
 

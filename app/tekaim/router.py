@@ -457,6 +457,22 @@ def decide_review(
     return service.decide(user, contribution_id, body.action, body.revision, body.note)
 
 
+class ComparisonBody(BaseModel):
+    decision: Literal["distinct", "duplicate", "unresolved"]
+    note: str = Field(max_length=4000)
+    basis: str = Field(max_length=300)
+    revision: int = Field(ge=0)
+
+
+@router.post("/reviews/{contribution_id}/comparisons/{other_id}")
+def decide_comparison(
+    contribution_id: str, other_id: str, body: ComparisonBody, user: dict = Depends(reviewer),
+    service: ReviewService = Depends(get_reviews),
+):
+    service.compare_with(user, contribution_id, other_id, body.decision, body.note, body.basis, body.revision)
+    return {"review": service.review(user, contribution_id)}
+
+
 class RequestBody(BaseModel):
     note: str = Field(min_length=1, max_length=1000)
 

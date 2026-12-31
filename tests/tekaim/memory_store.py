@@ -14,6 +14,7 @@ class MemoryStore:
         self.users, self.sessions, self.profiles, self.contributions = {}, {}, {}, {}
         self.media, self.events = {}, {}
         self.feedback = {}
+        self.comparisons = {}
 
     def create_user(self, user):
         if user["username"] in self.users:
@@ -79,6 +80,8 @@ class MemoryStore:
     def delete_samples(self):
         gone = {key for key, p in self.profiles.items() if p.get("sample")}
         contributions = {key for key, c in self.contributions.items() if c["profile_id"] in gone}
+        entries = {self.contributions[key].get("entry_id") or key for key in contributions}
+        self.comparisons = {k: v for k, v in self.comparisons.items() if not entries & set(v["entry_ids"])}
         media_ids = [m["media_id"] for m in self.media.values() if m["contribution_id"] in contributions]
         self.profiles = {k: v for k, v in self.profiles.items() if k not in gone}
         self.contributions = {k: v for k, v in self.contributions.items() if k not in contributions}
@@ -189,6 +192,17 @@ class MemoryStore:
             self.transition(parent_id, [parent["status"]], parent["revision"], {
                 "status": "superseded", "superseded_by": contribution_id, "updated_at": changes["updated_at"]}, parent_event)
         return saved
+
+    def save_comparison(self, comparison, revision, event):
+        old = self.comparisons.get(comparison["pair_id"], {"revision": 0, "events": []})
+        if old["revision"] != revision:
+            return False
+        self.comparisons[comparison["pair_id"]] = {
+            **old, **comparison, "revision": revision + 1, "events": [*old["events"], {**event, "number": revision + 1}]}
+        return True
+
+    def list_comparisons(self, mfp_id):
+        return [copy.deepcopy(c) for c in self.comparisons.values() if c["mfp_id"] == mfp_id]
 
     def create_feedback(self, feedback, event):
         self.feedback[feedback["feedback_id"]] = dict(feedback)

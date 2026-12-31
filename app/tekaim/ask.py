@@ -210,7 +210,7 @@ class AskService:
             "expert": ("id", "kind", "credit", "plant_part", "state", "contribution_id", "version", "sample"),
             "published": ("id", "kind", "title", "link", "site", "date", "retrieved_at"),
         }
-        accounts = {(s["contribution_id"], s["sample"]) for k, s in sources.items() if k in used and s["kind"] == "expert"}
+        accounts = {(s["account"], s["sample"]) for k, s in sources.items() if k in used and s["kind"] == "expert"}
         samples = sum(sample for _, sample in accounts)
         return {
             "asked_topics": scope.topics, "sections": sections,

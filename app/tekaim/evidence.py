@@ -81,6 +81,19 @@ def personal_passages(contribution: dict, profile: dict) -> list[dict]:
     return [p for p in _passages(contribution) if is_personal(p["text"], profile, anonymous)]
 
 
+def _linked(store, mfp_id: int, contributions: list[dict]) -> dict[str, str]:
+    """Accounts a reviewer linked as repeats share one name, so they are not counted as independent."""
+    group = {c["contribution_id"]: c["contribution_id"] for c in contributions}
+    # A decision only holds for the exact text it was made about.
+    known = {f"{c['contribution_id']}:{c['revision']}": c["contribution_id"] for c in contributions}
+    for item in store.list_comparisons(mfp_id):
+        ids = [known.get(part) for part in item["basis"].split("|")]
+        if item["decision"] == "duplicate" and all(ids):
+            old, new = group[ids[1]], group[ids[0]]
+            group = {key: new if value == old else value for key, value in group.items()}
+    return group
+
+
 def usable_passages(contribution: dict, profile: dict) -> list[dict]:
     """Everything in one account that may be shown, once the account itself may be used."""
     withheld = personal_passages(contribution, profile)
@@ -92,8 +105,9 @@ def expert_sources(
 ) -> list[dict]:
     """Permitted passages, the asked topics first."""
     excluded = {(e["contribution_id"], e["label"]) for e in exclusions if e.get("target_kind") == "expert"}
-    found = []
-    for contribution in store.list_submitted(mfp_id):
+    found, submitted = [], store.list_submitted(mfp_id)
+    linked = _linked(store, mfp_id, submitted)
+    for contribution in submitted:
         profile = store.get_profile(contribution["profile_id"])
         if not may_use(contribution, profile) or (state and contribution["state"] != state):
             continue
@@ -109,6 +123,7 @@ def expert_sources(
                 "credit": credit(contribution, profile), "plant_part": part,
                 "state": None if anonymous else contribution["state"],
                 "contribution_id": contribution["contribution_id"], "version": number(contribution),
+                "account": linked[contribution["contribution_id"]],
                 "sample": bool(profile.get("sample")),
             })
     found.sort(key=lambda item: item["topic"] not in topics)

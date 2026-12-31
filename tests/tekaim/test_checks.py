@@ -38,23 +38,6 @@ def test_notes_do_not_block():
     assert "does not list" not in " ".join(run(GOOD, state="Goa", level="note", facts={**FACTS, "states": []}))
 
 
-LONG = "one two three four five six seven eight nine ten"
-
-
-def kinds(a, b, same_file=False):
-    return [flag["kind"] for flag in checks.compare(a, b, same_file)]
-
-
-def test_duplicates():
-    assert kinds({"drying": LONG}, {"storage": LONG.upper() + "."}) == ["duplicate"]
-    assert kinds({"drying": LONG}, {"drying": "completely other words for this sample answer right here now"}) == []
-    assert kinds({"drying": "in shade"}, {"drying": "in shade"}) == []  # too short to judge
-    assert kinds({}, {}, same_file=True) == ["duplicate"]
-
-
-def test_differences():
-    assert kinds({"season": ["March"]}, {"season": ["May"]}) == ["difference"]
-    assert kinds({"season": ["March", "April"]}, {"season": ["April"]}) == []
-    price = lambda amount, basis="per kg": {"prices": [{"sold": "Flowers", "amount": amount, "basis": basis}]}
-    assert kinds(price(30), price(90)) == ["difference"]
-    assert kinds(price(30), price(60)) == kinds(price(30), price(90, "per bag")) == kinds(price(0), price(90)) == []
+def test_a_unit_without_a_fixed_size_is_questioned():
+    basis = lambda text: " ".join(run({**GOOD, "prices": [{"sold": "Flowers", "amount": 5, "basis": text}]}, level="note"))
+    assert "add the weight" in basis("per basket") and "add the weight" not in basis("per basket of 5 kg")

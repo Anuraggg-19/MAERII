@@ -125,6 +125,40 @@ async function main() {
     await reviewer.getByRole("button", { name: "Verify" }).click();
     await reviewer.getByText("Verified", { exact: true }).first().waitFor();
 
+    // Two drying methods are compared side by side, and the decision survives a reload.
+    const other = (state) =>
+      reviewer
+        .locator(".section-card .tk-list > li")
+        .filter({ hasText: "Sample district, " + state });
+    await other("Jharkhand")
+      .getByRole("button", { name: "Open account" })
+      .click();
+    const odisha = other("Odisha");
+    await odisha
+      .getByText("Different, and so are the circumstances")
+      .first()
+      .waitFor();
+    await odisha.getByText("Dry on a raised bamboo tray").first().waitFor();
+    await odisha.getByRole("button", { name: "Record a decision" }).click();
+    await odisha.getByRole("button", { name: "Save decision" }).waitFor();
+    await odisha.getByLabel("Reason").fill("Sun and roof both work");
+    await odisha.getByRole("button", { name: "Save decision" }).click();
+    await odisha.getByText("Choose how the two accounts relate").waitFor();
+    await odisha.getByLabel(/keep both as separate knowledge/).check();
+    await odisha.scrollIntoViewIfNeeded();
+    await check(reviewer, "compare");
+    await reviewer.setViewportSize({ width: 375, height: 740 });
+    await check(reviewer, "compare-phone");
+    await reviewer.setViewportSize({ width: 1280, height: 900 });
+    await odisha.getByRole("button", { name: "Save decision" }).click();
+    await odisha.getByText("Kept as separate knowledge").waitFor();
+    await reviewer.reload();
+    await reviewer.getByRole("button", { name: "Verified (4)" }).click();
+    await reviewer
+      .getByRole("button", { name: /Mahua Flowers.*Jharkhand/ })
+      .click();
+    await odisha.getByText("Sun and roof both work").waitFor();
+
     // After: the storage gap is filled.
     await ask(visitor);
     await storing.getByText("Keep in a closed tin").first().waitFor();

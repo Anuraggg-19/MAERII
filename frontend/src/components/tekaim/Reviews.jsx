@@ -3,9 +3,10 @@ import { tekaimRequest } from "../../services/api";
 import { Empty, ErrorBox, Loading, Section } from "../common";
 import { Changes, ReasonForm, Versions } from "./Corrections";
 import { Field, FormError, useSubmit } from "./fields";
-import KnowledgeView, { History, STATUS, StatusBadge } from "./KnowledgeView";
+import KnowledgeView, { History, StatusBadge } from "./KnowledgeView";
 import { SampleBadge } from "./ProfileView";
 import { CheckList } from "./SubmitStep";
+import Comparisons from "./Comparisons";
 
 const place = (r) => [r.district, r.state].filter(Boolean).join(", ");
 const day = (value) => new Date(value).toLocaleDateString("en-IN");
@@ -191,45 +192,7 @@ function Review({ id, options, open, close }) {
           <p>Nothing to point out.</p>
         )}
       </Section>
-      <Section title="Other accounts of this material">
-        {!review.related.length && <p className="tk-hint">None yet.</p>}
-        {review.related.length > 0 && (
-          <p className="tk-hint">
-            A difference can be a valid local practice. It is not automatically
-            a mistake.
-          </p>
-        )}
-        <ul className="tk-list">
-          {review.related.map((r) => (
-            <li key={r.contribution_id}>
-              <div className="tk-heading">
-                <span>
-                  {place(r)} · {STATUS[r.status]}
-                  {r.same_contributor && " · Same contributor"}
-                </span>
-                <button
-                  className="plain-button"
-                  onClick={() => open(r.contribution_id)}
-                >
-                  Open account
-                </button>
-              </div>
-              <ul className="tk-checks">
-                {r.flags.map((f) => (
-                  <li className="note" key={f.text}>
-                    <strong>
-                      {f.kind === "duplicate"
-                        ? "Possible duplicate: "
-                        : "Difference: "}
-                    </strong>
-                    {f.text}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      </Section>
+      <Comparisons review={review} open={open} update={setReview} />
       <KnowledgeView item={review} stages={options.media.stages} />
       <Section title="History">
         <History events={review.events} />

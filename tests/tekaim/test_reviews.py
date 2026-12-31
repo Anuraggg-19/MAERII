@@ -128,7 +128,7 @@ def test_reviewer_sees_flags_against_other_accounts(login):
     first, second = submit(login("coord")), submit(login("coord2"), {**ANSWERS, "season": ["May"]})
     review = login("reviewer").get(f"{REVIEWS}/{second['contribution_id']}").json()["review"]
     assert [r["contribution_id"] for r in review["related"]] == [first["contribution_id"]]
-    assert {f["kind"] for f in review["related"][0]["flags"]} == {"duplicate", "difference"}
+    assert {f["kind"] for f in review["related"][0]["flags"]} == {"duplicate", "contradiction"}
 
 
 def test_same_file_is_flagged(login):

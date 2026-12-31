@@ -3,6 +3,19 @@ import { Section } from "../common";
 import { Field, FormError, useSubmit } from "./fields";
 import { StatusBadge } from "./KnowledgeView";
 
+export function SideBySide({ items }) {
+  return (
+    <div className="tk-change">
+      {items.map(([name, text]) => (
+        <div key={name}>
+          <span className="tk-hint">{name}</span>
+          <p className="tk-answer">{text || "Not answered"}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // Every difference between a correction and the version it replaces.
 export function Changes({ changes }) {
   if (!changes.length)
@@ -14,17 +27,12 @@ export function Changes({ changes }) {
           <strong>
             {c.section}: {c.label}
           </strong>
-          <div className="tk-change">
-            {[
+          <SideBySide
+            items={[
               ["Before", c.before],
               ["After", c.after],
-            ].map(([name, text]) => (
-              <div key={name}>
-                <span className="tk-hint">{name}</span>
-                <p className="tk-answer">{text || "Not answered"}</p>
-              </div>
-            ))}
-          </div>
+            ]}
+          />
         </li>
       ))}
     </ul>

@@ -66,6 +66,14 @@ python scripts/check_live.py
 - **Feedback** (`feedback.py`). Logged-in experts, coordinators and reviewers can report a statement or a gap in an answer. A report publishes and changes nothing, except that a privacy report immediately puts the account on hold, or blocks the web page for that material, until a reviewer has checked it. Releasing the account is a separate step from closing the report.
 - A reviewer can stop one statement being used for one topic, ask the contributor for a correction, hold the account, or record that new knowledge is needed. The reporter sees the outcome.
 
+## Comparing accounts
+
+`compare.py` points out possible repeats, disagreements, differences explained by the circumstances, and missing context. It compares only the same material and plant part, question by question, and always shows both original answers. It uses rules, not AI, and sends nothing anywhere. Units are converted only when that is certain: not months to days, and not a basket to kilograms.
+
+The reviewer records how two accounts relate: separate, the same knowledge, or not settled. Every decision is kept with its reason. It applies only to the exact text that was compared, so a new version needs a new decision. Accounts are never merged or deleted; linked ones count as one account in an answer. Someone who recorded either account cannot decide.
+
+Known limits: conditions such as sun, shade, mat or tin are recognised from a word list in English and basic Hindi. "Nothing noticed" does not mean that two accounts agree.
+
 ## How answers work
 
 1. `scope.py` works out the material, plant part, topic and state from the question, using the catalogue and no AI. Unrelated or unclear questions, and questions about another part or material, stop here: nothing is searched, sent or counted.
