@@ -47,6 +47,17 @@ explain describe information please
 चे चा ची ला मध्ये कसे कसा कशी काय आहे आहेत केव्हा कुठे किती आणि व ही करतात करावे करायचे पद्धत पद्धती पारंपारिक दिवस सांगा""".split())
 
 
+# Travel is never produce. The second set is ordinary in a real question, such as "sent by train" or "sold to hotels".
+_TICKETS = {"ticket", "fare", "airfare", "timetable", "passenger", "itinerary", "टिकट", "तिकीट"}
+_TRAVEL = {"train", "bus", "taxi", "flight", "hotel", "journey", "trip", "station", "airport", "ट्रेन", "बस"}
+_TOWARDS = {"to", "near", "towards", "toward", "in", "at", "around", "reach", "visit"}
+# Words that may describe produce when an excerpt says only "the dried flowers".
+_DESCRIBES = {"fresh", "fallen", "collected", "ripe", "whole", "clean", "cleaned", "mature", "harvested", "stored", "storing",
+              "drying", "collecting", "processed", "when", "such"}
+# Said right after a plant's name, these come from its seeds: "mahua oil".
+_FROM_SEEDS = {"oil", "butter", "cake", "oilcake", "तेल"}
+
+
 def tokens(text: str) -> list[str]:
     # \w alone would split Indian words at their vowel signs.
     return re.findall(r"[^\W_]+(?:[\u0900-\u0dff]+[^\W_]*)*|[\u0900-\u0dff]+", text.casefold())
@@ -60,6 +71,14 @@ def _stem(word: str) -> str:
 
 def topics_in(text: str) -> list[str]:
     return [topic for topic, words in TOPIC_WORDS.items() if re.search(words, text, re.IGNORECASE)]
+
+
+def _topics_beside(name: str, text: str) -> list[str]:
+    """Topics without the material's own name: "Dry Shikakai Pods" is not a question about drying."""
+    short = re.sub(r"\s*\(.*?\)", "", name).strip()
+    if topics_in(short):
+        text = re.sub(rf"\b{re.escape(short)}\b", " ", text, flags=re.IGNORECASE)
+    return topics_in(text)
 
 
 def state_in(text: str) -> Optional[str]:
@@ -100,13 +119,83 @@ def _named(name: str, text: str) -> str:
     return "partly" if any(choice & words for choice in choices) else ""
 
 
+def _names_material(text: str, name: str, scientific_name: str) -> bool:
+    genus = (tokens(scientific_name) or [""])[0]
+    return _named(name, text) == "full" or (len(genus) > 4 and genus in tokens(text))
+
+
 def fits(text: str, name: str, scientific_name: str) -> bool:
     """Whether a published excerpt is about this material and not another part of the same plant."""
-    genus = (tokens(scientific_name) or [""])[0]
-    if _named(name, text) != "full" and not (len(genus) > 4 and genus in tokens(text)):
+    if not _names_material(text, name, scientific_name):
         return False
     own, mentioned = parts_in(name), parts_in(text)
     return not own or not mentioned or bool(own & mentioned)
+
+
+def _own_words(name: str) -> set[str]:
+    words = set().union(*identities(name))
+    return words | {spelling for word in words for spelling in ALIASES.get(word, ())}
+
+
+def _parts_said(text: str, own: set[str]) -> set[str]:
+    """The parts an excerpt speaks about, also when only their product is named."""
+    words = tokens(text)
+    oil = any(b in _FROM_SEEDS and _stem(a) in own for a, b in zip(words, words[1:]))
+    return parts_in(text) | ({"Seeds"} if oil else set())
+
+
+def published_topics(
+    title: str, text: str, mfp_id: int, names: dict[int, str], scientific_name: str, topics: list[str], parts=frozenset(),
+) -> list[str]:
+    """The asked topics that this excerpt itself supports, for this material and this part of the plant.
+
+    The reader sees the text, so the text must support the topic. The title may only say
+    which material "they" are, and never against what the text says.
+    """
+    name = names[mfp_id]
+    own = _own_words(name)
+    if not _names_material(text, name, scientific_name):
+        if not _names_material(title, name, scientific_name):
+            return []
+        if any(i != mfp_id and _named(other, text) == "full" for i, other in names.items()):
+            return []
+        words, plain = tokens(text), {_stem(w) for w in _ORDINARY | _REFERENCE | _GENERIC | _DESCRIBES} | own
+        if any(_part(word) and before not in _DESCRIBES and _stem(before) not in plain for before, word in zip(words, words[1:])):
+            return []  # "rose flowers"
+    said, titled, page = _parts_said(text, own), _parts_said(title, own), parts_in(name)
+    allowed = page or set(parts)
+    if allowed and (not said & allowed if said else titled and not titled & allowed):
+        return []
+    supported = _topics_beside(name, text)
+    if page and said - page:
+        # Several parts: a topic counts only where every sentence about it is clearly about this part.
+        about = [(_topics_beside(name, s), _parts_said(s, own)) for s in re.split(r"[.;!?।\n]+", text)]
+        supported = [t for t in supported if all(p and p <= page for found, p in about if t in found)]
+        if topics == ["about"]:
+            return []
+    return topics[:] if topics == ["about"] else [t for t in supported if t in topics]
+
+
+def _is_travel(question: str, name: str, unknown: set[str], market: bool) -> bool:
+    """The named material is only a place, as in "a train ticket to Mahua"."""
+    words, own = tokens(question), _own_words(name)
+    stems = {_stem(w) for w in words}
+    if stems & _TICKETS:
+        return True
+    mentions = [i for i, w in enumerate(words) if _stem(w) in own]
+    if not mentions or not (stems & _TRAVEL or (market and unknown)):
+        return False
+    before = _TOWARDS | ({"from"} if stems & _TRAVEL else set())
+    for i in mentions:
+        start, end = i, i + 1
+        while start and _stem(words[start - 1]) in own:
+            start -= 1
+        while end < len(words) and _stem(words[end]) in own:
+            end += 1
+        after = words[end] if end < len(words) else ""
+        if not (start and words[start - 1] in before) or _part(after) or (after and set(topics_in(after)) - {"market", "about"}):
+            return False
+    return True
 
 
 @dataclass
@@ -119,6 +208,9 @@ class Scope:
     reason: str = ""
     message: str = ""
     suggestion: Optional[dict] = None
+
+
+_OUTSIDE = "This does not seem to be about {}. MAERII answers only questions about forest produce."
 
 
 def _stop(reason: str, message: str, names: dict[int, str], mfp_id: Optional[int] = None) -> Scope:
@@ -137,6 +229,8 @@ def resolve(question: str, mfp_id: int, names: dict[int, str]) -> Scope:
             if i != mfp_id and _named(other, question) == "full"
             and not any(c <= own for c in identities(other) for own in own_choices)
         ]
+        if others and {_stem(w) for w in tokens(question)} & _TICKETS:
+            return _stop("outside", _OUTSIDE.format(name), names)
         if others:
             most = max(size for _, size in others)
             best = [i for i, size in others if size == most]
@@ -154,7 +248,7 @@ def resolve(question: str, mfp_id: int, names: dict[int, str]) -> Scope:
         return _stop("part", f"This question is about {asked}, but this page covers only {name}. "
                              f"If you mean the {' or '.join(sorted(own_parts)).lower()}, say so in your question.", names)
 
-    found = topics_in(question)
+    found = _topics_beside(name, question)
     clear = [t for t in found if t != "about"]
     words = {_stem(w) for w in tokens(question)}
     known = {_stem(w) for w in _ORDINARY | _REFERENCE} | {_stem(w) for s in options.STATES for w in tokens(s)}
@@ -169,8 +263,10 @@ def resolve(question: str, mfp_id: int, names: dict[int, str]) -> Scope:
         understood = not unknown and (bool(clear) or ("about" in found and refers))
     if not understood:
         if not named and not clear and unknown:
-            return _stop("outside", f"This does not seem to be about {name}. MAERII answers only questions about forest produce.", names)
+            return _stop("outside", _OUTSIDE.format(name), names)
         return _stop("unclear", f"Please name {name} in your question and say what you want to know: collecting, drying, "
                                 "storing, processing, products or prices.", names)
+    if named and _is_travel(question, name, unknown, "market" in clear):
+        return _stop("outside", _OUTSIDE.format(name), names)
     notice = f"This answer covers only {name}. For the other part you mentioned, open {names[siblings[0]]}." if siblings else ""
     return Scope(topics=clear or ["about"], state=state_in(question), parts=asked_parts, notice=notice)

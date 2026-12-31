@@ -23,9 +23,12 @@ WEB = [{"title": "Paper", "link": "https://example.org/a", "site": "example.org"
         "text": "Dried mahua flowers are stored for 6 months in bags."}]
 
 
+STORAGE = [{"id": "W1", "topic": "preservation"}]
+
+
 class Fake:
     """Stands in for Serper and Gemini and remembers what they were sent."""
-    def __init__(self, choices=(), web=WEB):
+    def __init__(self, choices=(), web=WEB):  # () is a valid reply that chooses nothing
         self.choices, self.web, self.queries, self.prompts = choices, web, [], []
 
     def search(self, query):
@@ -68,7 +71,7 @@ def sources(store, mfp_id=25, topics=(), state=None, **options):
 
 def test_mentor_question_end_to_end(login, store):
     verified(login)
-    answer = service(store, Fake()).ask(25, QUESTION)
+    answer = service(store, Fake(STORAGE)).ask(25, QUESTION)
     assert [(s["topic"], [x["kind"] for x in s["statements"]]) for s in answer["sections"]] == \
         [("collection", ["expert"]), ("drying", ["expert"]), ("preservation", ["published"])]
     assert answer["status"] == "answered" and answer["chosen_by_ai"] and answer["expert_accounts"] == 1
@@ -181,7 +184,8 @@ def test_credit_follows_the_contributor(login, store, attribution, expected):
 
 @pytest.mark.parametrize("mfp_id,question,reason,suggested", [
     (25, "How do I dry Mahua seeds?", "switch", 6), (6, "How do I dry Mahua flowers?", "switch", 25),
-    (25, "What is the railway timetable to Delhi?", "outside", None), (25, "Sing something nice for Mahua", "unclear", None),
+    (25, "What is the railway timetable to Delhi?", "outside", None),
+    (25, "What is the price of a train ticket to Mahua?", "outside", None), (25, "Sing something nice for Mahua", "unclear", None),
 ])
 def test_unsuitable_questions_cost_nothing_and_show_nothing(login, store, mfp_id, question, reason, suggested):
     verified(login)
@@ -202,17 +206,19 @@ def test_contact_details_in_a_question_are_refused(store):
 
 # ── The AI chooses; the words are always the source's ───────────────────────
 
-@pytest.mark.parametrize("choices", [
-    [], None, [{"id": "E1", "topic": "drying", "text": "The contributor uses a metal pan for 5 days"}],
-    [{"id": "E99", "topic": "drying"}, {"id": ["E1"], "topic": "drying"}, {"id": "E1"}, "E1", None, {}],
+@pytest.mark.parametrize("choices,published", [
+    ([], False), (None, True), ([{"id": "W1", "topic": "preservation", "text": "Stored for 9 years"}], True),
+    ([{"id": "E1", "topic": "drying", "text": "The contributor uses a metal pan for 5 days"}], False),
+    ([{"id": "E99", "topic": "drying"}, {"id": ["E1"], "topic": "drying"}, {"id": "E1"}, "E1", None, {}], False),
 ])
-def test_whatever_the_ai_replies_the_original_words_are_shown_complete(login, store, choices):
+def test_whatever_the_ai_replies_the_original_words_are_shown_complete(login, store, choices, published):
     verified(login)
     answer = service(store, Fake(choices)).ask(25, QUESTION)
     # The negation, the quantity and its unit cannot be cut off or changed.
     assert texts(answer, "drying") == ["Spread them in shade for 3 days. Do not use a metal pan"]
     assert texts(answer, "collection") == ["Pick at dawn; Tools used: Basket"]
-    assert texts(answer, "preservation") == [WEB[0]["text"]]
+    assert texts(answer, "preservation") == ([WEB[0]["text"]] if published else [])
+    assert answer["chosen_by_ai"] == (choices is not None) and "9 years" not in json.dumps(answer)
     assert "Hidden family" not in json.dumps(answer) and "uses a metal pan" not in json.dumps(answer)
 
 
@@ -220,7 +226,46 @@ def test_the_ai_cannot_file_evidence_under_a_wrong_topic(login, store):
     verified(login)
     key = next(s["id"] for s in sources(store, topics=["preservation"]) if s["topic"] == "drying")
     answer = service(store, Fake([{"id": key, "topic": "preservation"}, {"id": "W1", "topic": "market"}])).ask(25, "How is it stored?")
-    assert texts(answer, "preservation") == [WEB[0]["text"]] and "metal pan" in texts(answer, "drying")[0]
+    # A published excerpt under a wrong topic is left out, not moved to another one.
+    assert texts(answer, "preservation") == [] and "metal pan" in texts(answer, "drying")[0]
+
+
+FLOWERS = "Can Mahua flowers be stored?"
+SEED_OIL = {**WEB[0], "link": "https://example.org/oil", "title": "Mahua flowers: storage and drying",
+            "text": "Mahua seed oil is stored in bottles."}
+
+
+@pytest.mark.parametrize("web", [[SEED_OIL], [SEED_OIL, *WEB], [*WEB, SEED_OIL]])
+@pytest.mark.parametrize("choices", [None, [], [{"id": "W1", "topic": "preservation"}, {"id": "W2", "topic": "preservation"}]])
+def test_an_excerpt_about_another_part_never_appears(store, web, choices):
+    fake = Fake(choices, web)
+    asker = service(store, fake)
+    for question in (FLOWERS, "How are Mahua flowers stored?"):  # the second time from the saved search
+        answer = asker.ask(25, question)
+        assert "bottles" not in json.dumps(answer) + "".join(fake.prompts) and SEED_OIL["link"] not in json.dumps(answer)
+        assert texts(answer) == ([WEB[0]["text"]] if len(web) > 1 and choices != [] else [])
+    assert len(fake.queries) == 1
+    if len(web) == 1:  # nothing suitable: no AI call, and an honest gap
+        assert fake.prompts == [] and answer["published_search"] == "none" and not answer["chosen_by_ai"]
+
+
+def test_what_the_ai_leaves_out_stays_out(store):
+    good = {**WEB[0], "text": "Mahua flowers are sun dried, then stored in bags"}
+    ask = lambda choices: service(store, Fake(choices, [good])).ask(25, "How are Mahua flowers dried and stored?")
+    shown = lambda answer: [(s["topic"], len(s["statements"])) for s in answer["sections"]]
+    assert shown(ask([])) == [("drying", 0), ("preservation", 0)] and ask([])["sources"] == []
+    assert shown(ask([{"id": "W1", "topic": "drying"}])) == [("drying", 1), ("preservation", 0)]
+    assert shown(ask([{"id": "W1", "topic": "drying"}, {"id": "W1", "topic": "preservation"}])) == [("drying", 1), ("preservation", 1)]
+    for wrong in ([{"id": "W1", "topic": "market"}], [{"id": "W7", "topic": "drying"}], [{"id": "W1"}]):
+        assert ask(wrong)["sources"] == [] and ask(wrong)["chosen_by_ai"]
+    assert shown(ask(None)) == [("drying", 1), ("preservation", 1)]
+
+
+def test_two_local_accounts_stay_when_the_ai_chooses_nothing(login, store):
+    verified(login)
+    verified(login, "coord2", {**ANSWERS, "drying": "Dry in full sun for 6 days"})
+    answer = service(store, Fake([])).ask(25, "How is it dried?")
+    assert len(texts(answer, "drying")) == answer["expert_accounts"] == 2
 
 
 def test_differing_accounts_are_both_shown_even_if_the_ai_drops_one(login, store):
@@ -258,7 +303,7 @@ def test_gaps_say_whether_nothing_was_found_or_search_failed(store, web, status)
 def test_an_answer_never_outlives_its_published_sources(login, store):
     verified(login)
     now = [1_000_000.0]
-    fake = Fake()
+    fake = Fake(STORAGE)
     asker = service(store, fake, clock=lambda: now[0])
     asker.ask(25, "How is it stored?")
     now[0] += 23 * 3600
@@ -275,7 +320,7 @@ def test_an_answer_never_outlives_its_published_sources(login, store):
 
 def test_a_failed_search_is_tried_again_soon(store):
     now = [1_000_000.0]
-    fake = Fake(web=None)
+    fake = Fake(STORAGE, None)
     asker = service(store, fake, clock=lambda: now[0])
     asker.ask(25, "How is it stored?")
     now[0] += 61

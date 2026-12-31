@@ -47,7 +47,8 @@ server.analyze_market_realtime = lambda i: {
 def fake_choose(prompt):
     """Stands in for Gemini: finds everything relevant and tries to add a claim of its own."""
     sources = json.loads(prompt.rsplit("Sources:\n", 1)[1])
-    return {"choices": [{"id": s["id"], "topic": "other", "text": "INVENTED CLAIM"} for s in sources]}
+    return {"choices": [{"id": s["id"], "topic": topic, "text": "INVENTED CLAIM"}
+                        for s in sources for topic in s.get("topics", ["other"])]}
 
 
 # No test ever contacts the real services.

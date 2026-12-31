@@ -23,7 +23,9 @@ PROFILES = "/api/tekaim/profiles"
 
 def echo(prompt):
     """An AI stand-in that finds every source relevant."""
-    return {"choices": [{"id": s["id"], "topic": "other"} for s in json.loads(prompt.rsplit("Sources:\n", 1)[1])]}
+    return {"choices": [
+        {"id": s["id"], "topic": topic} for s in json.loads(prompt.rsplit("Sources:\n", 1)[1]) for topic in s.get("topics", ["other"])
+    ]}
 
 
 @pytest.fixture

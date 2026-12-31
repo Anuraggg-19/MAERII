@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.server import app
 from app.tekaim.evidence import expert_sources
-from tests.tekaim.test_ask import WEB, Fake, service, texts, verified
+from tests.tekaim.test_ask import STORAGE, WEB, Fake, service, texts, verified
 from tests.tekaim.test_contributions import URL
 from tests.tekaim.test_corrections import FOUR, approve, proposed
 from tests.tekaim.test_reviews import REVIEWS, decide
@@ -40,7 +40,7 @@ def resolve(reviewer, feedback, outcome):
 @pytest.fixture
 def world(login, store):
     client, item, _ = verified(login, answers=FOUR)
-    return client, item, login("expert"), login("reviewer"), service(store, Fake())
+    return client, item, login("expert"), login("reviewer"), service(store, Fake(STORAGE))
 
 
 def test_a_correct_source_used_wrongly_is_left_unchanged(world, store):
