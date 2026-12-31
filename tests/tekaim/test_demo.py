@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.server import app
-from app.tekaim import demo
+from app.tekaim import demo, outside
 from app.tekaim.accounts import AccountError
 from app.tekaim.ask import AskService
 from app.tekaim.evidence import expert_sources
@@ -22,13 +22,8 @@ PROFILES = "/api/tekaim/profiles"
 
 
 def echo(prompt):
-    """An honest AI stand-in: repeats each source's own words under a topic it was asked about."""
-    sources = json.loads(prompt.rsplit("Sources:\n", 1)[1])
-    def topic(text):
-        return "drying" if "dry" in text[:18] else "preservation" if "store" in text or "keep" in text else "collection"
-    return {"statements": [
-        {"topic": topic(s["text"]), "text": s["text"], "evidence": [{"id": s["id"], "quote": s["text"]}]} for s in sources
-    ]}
+    """An AI stand-in that finds every source relevant."""
+    return {"choices": [{"id": s["id"], "topic": "other"} for s in json.loads(prompt.rsplit("Sources:\n", 1)[1])]}
 
 
 @pytest.fixture
@@ -169,8 +164,13 @@ def test_rehearsal_passes_and_reports_problems(login, store, files):
     text, results = tekaim_demo.rehearse(store, lambda query: WEB, echo)
     assert all(good for good, _ in results), results
     assert demo.QUESTION in text and "https://example.org/a" in text and demo.PRIVATE_MARK not in text
-    _, results = tekaim_demo.rehearse(store, lambda query: [], lambda prompt: None)
-    assert [good for good, _ in results] == [False, False, True, False, True]
+    failed = lambda results: [message for good, message in results if not good]
+
+    def broken(query):
+        raise outside.Unavailable()
+    assert [m.split()[0] for m in failed(tekaim_demo.rehearse(store, broken, lambda prompt: None)[1])] == ["Serper", "Gemini"]
+    demo.remove_samples(store, files)
+    assert any("both drying methods" in m for m in failed(tekaim_demo.rehearse(store, lambda query: WEB, echo)[1]))
 
 
 def test_command_line(monkeypatch, capsys, media_dir):

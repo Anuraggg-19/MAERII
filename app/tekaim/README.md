@@ -60,10 +60,17 @@ python scripts/check_live.py
 
 ## How answers work
 
-1. `evidence.py` selects accounts that are verified, public, and whose contributor allowed AI use after being told about the outside service. It checks this for every question.
-2. `outside.py` searches Serper by material and topic only, and asks Gemini to write. It needs `SERPER_API_KEY` and `GEMINI_API_KEY`; there is no fallback to another company.
-3. `ask.py` drops any statement whose quote is not found word for word in its source, that adds numbers, mixes the two kinds of source, or turns one person's experience into a general practice. If nothing usable remains, the sources' own words are shown.
+1. `scope.py` works out the material, plant part, topic and state from the question, using the catalogue and no AI. Unrelated or unclear questions, and questions about another part or material, stop here: nothing is searched, sent or counted.
+2. `evidence.py` selects accounts that are verified, public, and whose contributor allowed AI use after being told about the outside service. `privacy.py` withholds any answer that may contain a name, contact detail or exact place, and the reviewer is told. This is checked for every question, again before anything is sent, and again before the answer is returned.
+3. `outside.py` searches Serper by material and topic only. Excerpts must be about the same material and plant part.
+4. Gemini **chooses** which evidence is relevant. It does not write the answer. `ask.py` shows the chosen evidence complete and in the source's own words, so an answer cannot drop a "do not", change a number or generalise. If Gemini is unavailable, evidence is picked by topic.
+5. Each asked topic shows local evidence, published evidence, or says which is missing and why. A stored answer expires with the oldest published excerpt it uses, after 24 hours at most.
 
-`TEKAIM_DAILY_QUESTIONS` (default 50) limits paid calls per day. The count is kept in memory and restarts with the server.
+Needs `SERPER_API_KEY` and `GEMINI_API_KEY`; there is no fallback to another company. `TEKAIM_DAILY_QUESTIONS` (default 50) limits paid questions per day. The count is kept in memory and restarts with the server.
 
-All permitted passages for the material are sent, so no embedding index is needed yet. Add one when a material has more than 60 passages (`MAX_PASSAGES`).
+Known limits:
+
+- Answers are in the source's language, not translated.
+- Question words are recognised in English and basic Hindi and Marathi. When unsure, MAERII asks the visitor to rephrase.
+- Names of people other than the contributor are found only with a title such as "Shri", so reviewers must still check.
+- At most 60 passages per material are considered (`MAX_PASSAGES`), found by topic rather than by meaning.

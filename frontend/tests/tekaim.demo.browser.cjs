@@ -87,7 +87,7 @@ async function main() {
       await page
         .getByRole("button", { name: /traditional methods used by tribal/ })
         .click();
-      await page.getByText("Published statements come from").waitFor();
+      await page.getByText("Everything below is in the source").waitFor();
     }
     const card = (page, title) =>
       page.locator(".tk-ask section").filter({
@@ -101,7 +101,7 @@ async function main() {
     await card(visitor, "Drying").getByText("for 4 days").first().waitFor();
     await card(visitor, "Drying").getByText("for 6 days").first().waitFor();
     const storing = card(visitor, "Storing and preserving");
-    await storing.getByText("From published sources").waitFor();
+    await storing.getByText("From a published source").waitFor();
     assert.equal(await storing.getByText("Made-up sample").count(), 0);
     assert.equal(
       await visitor.getByText("From a local contributor").count(),

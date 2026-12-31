@@ -141,6 +141,10 @@ class Neo4jStore:
         )
         return {row["id"]: row["name"] for row in rows}
 
+    def all_material_names(self) -> dict[int, str]:
+        rows = self._run("MATCH (m:Material) WHERE m.name IS NOT NULL RETURN m.mfp_id AS id, m.name AS name ORDER BY id")
+        return {row["id"]: row["name"] for row in rows}
+
     def _profiles(self, query: str, **params: Any) -> list[dict]:
         returned = " RETURN p {.*, consents: [(p)-[:HAS_CONSENT]->(c) | c {.*}]} AS profile"
         return [row["profile"] for row in self._run(query + returned + " ORDER BY p.created_at DESC", **params)]

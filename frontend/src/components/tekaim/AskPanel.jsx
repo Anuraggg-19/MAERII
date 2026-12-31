@@ -3,45 +3,53 @@ import { tekaimRequest } from "../../services/api";
 import { Loading } from "../common";
 import { Field, FormError, useSubmit } from "./fields";
 
-function Statement({ statement, sources }) {
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function Statement({ statement, source }) {
   const expert = statement.kind === "expert";
-  const sample = statement.sources.some((id) => sources[id].sample);
   return (
     <li className={"tk-statement-item " + statement.kind}>
-      <span className={"tk-badge" + (sample ? " tk-sample" : "")}>
-        {sample
+      <span className={"tk-badge" + (source.sample ? " tk-sample" : "")}>
+        {source.sample
           ? "Made-up sample"
           : expert
             ? "From a local contributor"
-            : "From published sources"}
+            : "From a published source"}
       </span>
-      <p className="tk-answer">{statement.text}</p>
+      {statement.label && <p className="tk-hint">{statement.label}</p>}
+      <blockquote className="tk-answer">{statement.text}</blockquote>
       <p className="tk-hint">
-        {statement.sources.map((id, i) => {
-          const source = sources[id];
-          return (
-            <React.Fragment key={id}>
-              {i > 0 && "; "}
-              {source.kind === "expert" ? (
-                `${source.credit} (${source.plant_part.toLowerCase()})`
-              ) : (
-                <a href={source.link} target="_blank" rel="noreferrer noopener">
-                  {source.title || source.site}
-                </a>
-              )}
-            </React.Fragment>
-          );
-        })}
+        {expert ? (
+          `${source.credit} (${source.plant_part.toLowerCase()})`
+        ) : (
+          <>
+            Search excerpt from{" "}
+            <a href={source.link} target="_blank" rel="noreferrer noopener">
+              {source.title}
+            </a>
+            {source.date && `, dated ${source.date}`}
+          </>
+        )}
       </p>
-      {statement.quotes.length > 0 && (
-        <details>
-          <summary>Exact words used</summary>
-          {statement.quotes.map((q, i) => (
-            <blockquote key={i}>{q}</blockquote>
-          ))}
-        </details>
-      )}
     </li>
+  );
+}
+
+function Gaps({ section, search }) {
+  const has = (kind) => section.statements.some((s) => s.kind === kind);
+  return (
+    <>
+      {!has("expert") && (
+        <p className="tk-hint">No verified local account of this yet.</p>
+      )}
+      {!has("published") && (
+        <p className="tk-hint">
+          {search === "unavailable"
+            ? "Published sources could not be searched just now."
+            : "No suitable published source was found."}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -49,43 +57,36 @@ function Answer({ answer }) {
   const sources = Object.fromEntries(answer.sources.map((s) => [s.id, s]));
   const count = answer.expert_accounts;
   const samples = answer.sample_accounts;
-  const empty = answer.sections.every((s) => !s.statements.length);
   return (
     <div className="tk-stack" aria-live="polite">
+      {answer.notice && <p className="tk-ask-note">{answer.notice}</p>}
       <p className="tk-ask-note">
         {count === 0
           ? `No verified local account is available${answer.state ? " from " + answer.state : ""} for this question yet.`
-          : `Based on ${count} verified local account${count === 1 ? "" : "s"}. This is personal experience, not the practice of every community.`}{" "}
-        Published statements come from short search excerpts, so open the link
-        to check them.
+          : `Based on ${plural(count, "verified local account")}. This is personal experience, not the practice of every community.`}{" "}
+        Everything below is in the source’s own words. Published text is a short
+        search excerpt, so open the link to check it.
       </p>
       {samples > 0 && (
         <p className="tk-ask-note tk-sample">
-          This answer includes {samples} made-up sample
-          {samples === 1 ? " account" : " accounts"} for demonstration. They are
-          not real knowledge, so do not rely on them.
+          This answer includes {plural(samples, "made-up sample account")} for
+          demonstration. They are not real knowledge, so do not rely on them.
         </p>
-      )}
-      {!answer.written_by_ai && !empty && (
-        <p className="tk-ask-note">
-          The AI could not write a checked answer, so the sources’ own words are
-          shown.
-        </p>
-      )}
-      {empty && !answer.sections.length && (
-        <p>MAERII has no evidence to answer this.</p>
       )}
       {answer.sections.map((s) => (
         <section key={s.topic}>
           <h4>{s.title}</h4>
-          {s.statements.length ? (
-            <ul className="tk-list">
-              {s.statements.map((x, i) => (
-                <Statement key={i} statement={x} sources={sources} />
-              ))}
-            </ul>
-          ) : (
-            <p className="tk-hint">Not known yet: no evidence was found.</p>
+          <ul className="tk-list">
+            {s.statements.map((x) => (
+              <Statement
+                key={x.source}
+                statement={x}
+                source={sources[x.source]}
+              />
+            ))}
+          </ul>
+          {answer.asked_topics.includes(s.topic) && (
+            <Gaps section={s} search={answer.published_search} />
           )}
         </section>
       ))}
@@ -93,9 +94,14 @@ function Answer({ answer }) {
   );
 }
 
+// Keeps the question when the visitor moves to the material it is about.
+let carried = null;
+
 // Open to every visitor; the server uses only verified, public knowledge.
-export default function AskPanel({ material }) {
-  const [question, setQuestion] = useState("");
+export default function AskPanel({ material, openMaterial }) {
+  const [question, setQuestion] = useState(() =>
+    carried?.id === material.mfp_id ? carried.text : "",
+  );
   const [answer, setAnswer] = useState(null);
   const { busy, error, submit } = useSubmit();
   const name = material.name.replace(/\s*\(.*\)/, "");
@@ -160,7 +166,26 @@ export default function AskPanel({ material }) {
       </form>
       <FormError>{error}</FormError>
       {busy && <Loading>Reading the sources…</Loading>}
-      {answer && <Answer answer={answer} />}
+      {answer?.status === "clarify" && (
+        <div className="tk-ask-note tk-clarify" role="status">
+          <p>{answer.message}</p>
+          {answer.suggestion && (
+            <button
+              className="plain-button"
+              onClick={() => {
+                carried = {
+                  id: answer.suggestion.mfp_id,
+                  text: answer.question,
+                };
+                openMaterial(answer.suggestion.mfp_id);
+              }}
+            >
+              Open {answer.suggestion.name}
+            </button>
+          )}
+        </div>
+      )}
+      {answer?.status === "answered" && <Answer answer={answer} />}
     </section>
   );
 }

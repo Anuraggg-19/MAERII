@@ -132,7 +132,12 @@ function Layout() {
                       hidden={w.section !== "overview"}
                       aria-label="Overview"
                     >
-                      {tekaimEnabled && <AskPanel material={detail.material} />}
+                      {tekaimEnabled && (
+                        <AskPanel
+                          material={detail.material}
+                          openMaterial={w.selectMaterial}
+                        />
+                      )}
                       <Overview data={detail} />
                     </section>
                     <section

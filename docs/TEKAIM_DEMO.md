@@ -66,11 +66,11 @@ Every line should start with `OK`. If one says `FAIL`:
 
 | Line | What to check |
 |---|---|
-| Serper found published sources | `SERPER_API_KEY`, remaining credits, internet connection |
-| Gemini wrote an answer | `GEMINI_API_KEY`, `GEMINI_MODELS`, today's quota. Until it works, answers show the sources' own words |
-| Uses verified local accounts | Were the samples added? If Gemini wrote the answer, it may have left them out: run it again |
-| Uses published sources | The search excerpts may not have covered the question: run it again |
-| Private samples stayed out | **Stop.** Do not demonstrate, and report it |
+| Questions about seeds and railways were stopped | **Stop** and report it |
+| Serper found suitable published sources | `SERPER_API_KEY`, remaining credits, internet connection. Otherwise no page was clearly about Mahua flowers |
+| Gemini chose the evidence | `GEMINI_API_KEY`, `GEMINI_MODELS`, today's quota. Until it works, evidence is picked by topic |
+| Both drying methods, storage sample | Were the samples added, and consent not withdrawn? Remove and add them again |
+| Samples are labelled, private samples stayed out | **Stop.** Do not demonstrate, and report it |
 
 ## Show it
 
@@ -78,7 +78,7 @@ Use three browser windows that do not share a login, for example Chrome, a priva
 
 | Step | Do | Point out |
 |---|---|---|
-| 1. A visitor asks | Open **Mahua Flowers (dried)** and click the first example question | Collecting, drying and storing are separate. Two people dry differently, and both are shown. Published sources are labelled and linked |
+| 1. A visitor asks | Open **Mahua Flowers (dried)** and click the first example question | Collecting, drying and storing are separate. Two people dry differently, and both are shown. Published sources are labelled and linked. All text is in the source's own words |
 | 2. The gap | Look at **Storing and preserving** | No local account covers it yet |
 | 3. A person checks | Log in as `rev`, open the waiting account, **Start review**, read it, **Verify** | Nothing is used until a person has verified it |
 | 4. The gap closes | Ask the same question again | The storage account now appears |
@@ -88,6 +88,8 @@ Use three browser windows that do not share a login, for example Chrome, a priva
 One more verified sample is marked "Only the MAERII team". It never appears in answers, which shows that **verified does not mean public**.
 
 To reset between demonstrations, remove the samples and add them again.
+
+Also worth showing: on the flowers page, ask **How do I dry Mahua seeds?** MAERII offers the seed page instead of mixing them up. Ask about a railway timetable, and it declines.
 
 ## Clean up
 

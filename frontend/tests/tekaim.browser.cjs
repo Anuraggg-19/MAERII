@@ -391,11 +391,13 @@ async function main() {
     }
     await askExample();
     await visitor
-      .getByText("The contributor describes a sample way of drying.")
+      .locator("blockquote", { hasText: "Sample drying" })
+      .first()
       .waitFor();
     await visitor.getByText("Based on 1 verified local account.").waitFor();
     await visitor
       .getByText("A contributor who chose to stay anonymous (flowers)")
+      .first()
       .waitFor();
     assert.equal(
       await visitor
@@ -403,7 +405,10 @@ async function main() {
         .getAttribute("href"),
       "https://example.org/paper",
     );
-    await visitor.getByText("Not known yet: no evidence was found.").waitFor();
+    await visitor
+      .getByText("No verified local account of this yet.")
+      .first()
+      .waitFor();
     const page = await visitor.content();
     for (const hidden of [
       "INVENTED CLAIM",
@@ -417,6 +422,29 @@ async function main() {
     await visitor.setViewportSize({ width: 375, height: 740 });
     await check(visitor, "ask-phone", ".tk-ask");
     await visitor.setViewportSize({ width: 1280, height: 900 });
+
+    // Unrelated questions are declined; another part opens its own page with the question kept.
+    async function askOwn(text) {
+      await visitor.getByLabel("Your question").fill(text);
+      await visitor.getByRole("button", { name: "Ask", exact: true }).click();
+    }
+    await askOwn("What is the railway timetable to Delhi?");
+    await visitor.getByText("only questions about forest produce").waitFor();
+    assert.equal(await visitor.locator(".tk-ask blockquote").count(), 0);
+    await askOwn("How do I dry Mahua seeds?");
+    await visitor.getByText("This question is about seeds").waitFor();
+    await check(visitor, "ask-switch", ".tk-ask");
+    await visitor.getByRole("button", { name: "Open Mahua seed" }).click();
+    await visitor
+      .getByRole("heading", { name: "Ask about Mahua seed" })
+      .waitFor();
+    assert.equal(
+      await visitor.getByLabel("Your question").inputValue(),
+      "How do I dry Mahua seeds?",
+    );
+    await visitor.getByRole("button", { name: "Ask", exact: true }).click();
+    await visitor.getByText("No verified local account is available").waitFor();
+    assert.equal(await visitor.locator(".tk-ask blockquote").count(), 0);
 
     // Withdrawal takes effect for the reviewer.
     await coord.getByRole("button", { name: "Withdraw consent" }).click();
@@ -443,7 +471,7 @@ async function main() {
     // It also takes effect in answers at once.
     await askExample();
     await visitor.getByText("No verified local account is available").waitFor();
-    assert.ok(!(await visitor.content()).includes("sample way of drying"));
+    assert.ok(!(await visitor.content()).includes("Sample drying"));
 
     // Expert on a phone: goes straight to their own form.
     const phone = await open({ width: 375, height: 740 });

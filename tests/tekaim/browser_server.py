@@ -28,42 +28,24 @@ server.get_material_detail = lambda i: {"material": next(m for m in materials if
 
 
 
-def fake_write(prompt):
-    """Stands in for Gemini: quotes the drying account and the web page, plus one invented claim."""
+def fake_choose(prompt):
+    """Stands in for Gemini: finds everything relevant and tries to add a claim of its own."""
     sources = json.loads(prompt.rsplit("Sources:\n", 1)[1])
-    drying = next((s for s in sources if s["id"][0] == "E" and "Sample drying" in s["text"]), None)
-    statement = lambda topic, text, key, quote: {"topic": topic, "text": text, "evidence": [{"id": key, "quote": quote}]}
-    result = [
-        statement("preservation", "Dried flowers may be kept in closed bags.", "W1", "kept in closed bags"),
-        statement("collection", "INVENTED CLAIM", "W1", "words that are not there"),
-    ]
-    if drying:
-        result.append(statement("drying", "The contributor describes a sample way of drying.", drying["id"], "Sample drying"))
-    return {"statements": result}
+    return {"choices": [{"id": s["id"], "topic": "other", "text": "INVENTED CLAIM"} for s in sources]}
 
 
 # No test ever contacts the real services.
-outside.write = fake_write
+outside.choose = fake_choose
 outside.search = lambda query: [
-    {"title": "Sample paper", "link": "https://example.org/paper", "site": "example.org", "text": "Flowers are kept in closed bags."}
+    {"title": "Sample paper", "link": "https://example.org/paper", "site": "example.org", "text": "Mahua flowers are kept in closed bags."}
 ]
 
-
-
-def demo_write(prompt):
-    """Stands in for Gemini in the demonstration: repeats every source with its own words as the quote."""
-    sources = json.loads(prompt.rsplit("Sources:\n", 1)[1])
-    topic = lambda text: "drying" if "dry" in text[:18] else "preservation" if "store" in text or "kept" in text else "collection"
-    return {"statements": [
-        {"topic": topic(s["text"]), "text": s["text"], "evidence": [{"id": s["id"], "quote": s["text"]}]} for s in sources
-    ]}
 
 
 if "demo" in sys.argv:
     from app.tekaim import demo
     from app.tekaim.media import LocalFiles
 
-    outside.write = demo_write
     for username, role in (("coord", "coordinator"), ("rev", "reviewer")):
         service.create_user(username, "Test " + username, role, "browser-test-pass")
     demo.add_samples(service.store, LocalFiles(service.settings.media_dir), "coord")

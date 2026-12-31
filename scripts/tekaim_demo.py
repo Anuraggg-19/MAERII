@@ -21,44 +21,61 @@ from app.tekaim import demo, outside
 from app.tekaim.accounts import AccountError
 from app.tekaim.ask import AskService
 from app.tekaim.config import Settings
+from app.tekaim.evidence import may_use
 from app.tekaim.media import LocalFiles
 from app.tekaim.questions import MAHUA_FLOWERS
 from app.tekaim.store import Neo4jStore
 
 
-def rehearse(store, search=outside.search, write=outside.write) -> tuple[str, list[tuple[bool, str]]]:
+BLOCKED = {"How do I dry Mahua seeds?": "switch", "What is the railway timetable to Delhi?": "outside"}
+
+
+def rehearse(store, search=outside.search, choose=outside.choose) -> tuple[str, list[tuple[bool, str]]]:
     """Ask the demonstration question. Returns the answer as text and what was checked."""
-    sent, found = [], []
+    sent = []
 
     def recorded_search(query):
         sent.append(query)
-        results = search(query)
-        found.extend(results)
-        return results
+        return search(query)
 
-    def recorded_write(prompt):
+    def recorded_choose(prompt):
         sent.append(prompt)
-        return write(prompt)
+        return choose(prompt)
 
-    answer = AskService(store, 5, recorded_search, recorded_write).ask(MAHUA_FLOWERS, demo.QUESTION)
+    asker = AskService(store, 5, recorded_search, recorded_choose)
+    refused = all(asker.ask(MAHUA_FLOWERS, question).get("reason") == reason for question, reason in BLOCKED.items()) and not sent
+    answer = asker.ask(MAHUA_FLOWERS, demo.QUESTION)
     sources = {source["id"]: source for source in answer["sources"]}
-    lines, kinds = [f"Question: {demo.QUESTION}"], set()
+    lines, words = [f"Question: {demo.QUESTION}"], {}
     for section in answer["sections"]:
+        statements = section["statements"]
         lines.append(f"\n{section['title']}")
-        if not section["statements"]:
-            lines.append("  Not known yet")
-        for statement in section["statements"]:
-            kinds.add(statement["kind"])
-            credit = "; ".join(
-                sources[key].get("credit") or f"{sources[key]['title']} <{sources[key]['link']}>" for key in statement["sources"]
-            )
-            lines.append(f"  - {statement['text']}\n    [{credit}]")
+        words[section["topic"]] = " ".join(s["text"] for s in statements if s["kind"] == "expert")
+        for statement in statements:
+            source = sources[statement["source"]]
+            credit = source.get("credit") or f"{source['title']} <{source['link']}>"
+            lines.append(f"  - \"{statement['text']}\"\n    [{credit}]")
+        if section["topic"] in answer["asked_topics"]:
+            if not any(s["kind"] == "expert" for s in statements):
+                lines.append("  No verified local account yet")
+            if not any(s["kind"] == "published" for s in statements):
+                failed = answer["published_search"] == "unavailable"
+                lines.append("  Published search is not available" if failed else "  No published source found")
+
+    storage = next(s["answers"]["storage"] for s in demo.SAMPLES if not s["verify"])
+    approved = any(c["status"] == "verified" and storage in c["answers_json"] and may_use(c, store.get_profile(c["profile_id"]))
+                   for c in store.list_submitted(MAHUA_FLOWERS))
     everything = json.dumps(answer, ensure_ascii=False) + "".join(sent)
+    expert = [s for s in sources.values() if s["kind"] == "expert"]
     return "\n".join(lines), [
-        (bool(found), "Serper found published sources"),
-        (answer["written_by_ai"], "Gemini wrote an answer that passed the checks"),
-        ("expert" in kinds, "The answer uses verified local accounts"),
-        ("published" in kinds, "The answer uses published sources"),
+        (refused, "Questions about seeds and railways were stopped without using any service"),
+        (answer["published_search"] == "found", "Serper found suitable published sources"),
+        (answer["chosen_by_ai"], "Gemini chose the evidence"),
+        (answer["asked_topics"] == ["collection", "drying", "preservation"], "Collecting, drying and storing are answered separately"),
+        ("4 days" in words["drying"] and "6 days" in words["drying"], "The answer shows both drying methods from the samples"),
+        ((storage in words["preservation"]) == approved,
+         "The storage sample is used" if approved else "The unverified storage sample is not used"),
+        (all(s["sample"] == s["credit"].startswith("Made-up sample") for s in expert), "Samples are labelled as made up"),
         (demo.PRIVATE_MARK not in everything, "Private samples stayed out of the answer and out of what was sent"),
     ]
 

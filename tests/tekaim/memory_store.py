@@ -59,6 +59,9 @@ class MemoryStore:
     def material_names(self, mfp_ids):
         return {i: MATERIALS[i] for i in mfp_ids if i in MATERIALS}
 
+    def all_material_names(self):
+        return dict(MATERIALS)
+
     def create_profile(self, profile, consent):
         owner = profile.get("owner_user_id")
         if owner and any(p.get("owner_user_id") == owner for p in self.profiles.values()):

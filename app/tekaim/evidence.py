@@ -6,11 +6,12 @@ takes effect immediately. Nothing that fails these rules reaches the AI service.
 from __future__ import annotations
 
 import json
-import re
 from typing import Iterator, Optional
 
 from . import options, questions
+from .privacy import is_personal
 from .profiles import current_consent
+from .scope import PART_WORDS
 
 MAX_PASSAGES, MAX_CHARACTERS = 60, 20_000
 
@@ -23,24 +24,6 @@ SECTION_TOPICS = {
     "products": "products", "economics": "market", "traditional": "other",
 }
 QUESTION_TOPICS = {"drying": "drying", "flower_dry_test": "drying", "storage": "preservation"}
-TOPIC_WORDS = {
-    "collection": r"collect|harvest|gather|pluck|pick|इकट्ठा|संग्रह|तोड़",
-    "drying": r"\bdry|\bdried(?! flower)|सुखा|वाळव",
-    "preservation": r"preserv|stor(e|ing|age)|shelf|keep|रख|भंडार|साठव",
-    "processing": r"process|clean|sort|प्रसंस्करण",
-    "products": r"product|make from|made from|recipe|उत्पाद",
-    "market": r"price|cost|sell|buyer|market|demand|income|कीमत|बाज़ार|बाजार|भाव",
-}
-
-
-def asked_topics(question: str) -> list[str]:
-    return [topic for topic, words in TOPIC_WORDS.items() if re.search(words, question, re.IGNORECASE)]
-
-
-def asked_state(question: str) -> Optional[str]:
-    text = question.casefold()
-    return next((s for s in options.STATES if re.search(rf"\b{re.escape(s.casefold())}\b", text)), None)
-
 
 def may_use(contribution: dict, profile: dict) -> bool:
     """Verified AND public AND the contributor knowingly allowed an outside AI service."""
@@ -67,53 +50,54 @@ def credit(contribution: dict, profile: dict) -> str:
     return "A contributor who chose to stay anonymous"
 
 
-def _scrub(text: str, profile: dict) -> str:
-    """Remove the contributor's own name, contact and exact place if they appear in an answer."""
-    for field in ("name", "contact", "village", "block"):
-        value = (profile.get(field) or "").strip()
-        if len(value) >= 3:
-            text = re.sub(rf"(?<!\w){re.escape(value)}(?!\w)", "[removed]", text, flags=re.IGNORECASE)
-    return text
-
-
 def _plain(question: dict, value) -> str:
     if isinstance(value, list):
         return ", ".join(value)
     return f"{value:g}" if isinstance(value, float) else str(value)
 
 
-def _passages(contribution: dict) -> Iterator[tuple[str, str]]:
-    """Yield (topic, text) for each answer outside the private sections."""
+def _passages(contribution: dict) -> Iterator[dict]:
+    """Yield each complete answer, in the contributor's own words."""
     answers = json.loads(contribution["answers_json"])
     for section in questions.build(contribution["roles"], contribution["mfp_id"]):
-        if section["id"] in contribution["restricted_sections"]:
-            continue
         for question in section["questions"]:
             value = answers.get(question["id"])
-            topic = QUESTION_TOPICS.get(question["id"], SECTION_TOPICS[section["id"]])
             if value is None or question["id"] == "plant_part":
                 continue
+            passage = {"section": section["id"], "topic": QUESTION_TOPICS.get(question["id"], SECTION_TOPICS[section["id"]])}
             if question["kind"] != "group":
-                yield topic, f"{question['label']} {_plain(question, value)}"
+                yield {**passage, "label": question["label"], "text": _plain(question, value)}
                 continue
             for row in value:
-                parts = [f"{f['label']}: {_plain(f, row[f['id']])}" for f in question["fields"] if f["id"] in row]
-                yield topic, f"{question['item']}. " + "; ".join(parts)
+                fields = [(i, f) for i, f in enumerate(question["fields"]) if f["id"] in row]
+                parts = [("" if i == 0 else f["label"] + ": ") + _plain(f, row[f["id"]]) for i, f in fields]
+                yield {**passage, "label": question["item"], "text": "; ".join(parts)}
 
 
-def expert_sources(store, mfp_id: int, topics: list[str], state: Optional[str]) -> list[dict]:
+def personal_passages(contribution: dict, profile: dict) -> list[dict]:
+    """Answers that are withheld because they may contain a name, contact or exact place."""
+    anonymous = current_consent(profile).get("attribution") == "anonymous"
+    return [p for p in _passages(contribution) if is_personal(p["text"], profile, anonymous)]
+
+
+def expert_sources(store, mfp_id: int, topics: list[str], state: Optional[str] = None, parts=frozenset()) -> list[dict]:
     """Permitted passages, the asked topics first."""
     found = []
     for contribution in store.list_submitted(mfp_id):
         profile = store.get_profile(contribution["profile_id"])
         if not may_use(contribution, profile) or (state and contribution["state"] != state):
             continue
+        part = json.loads(contribution["answers_json"])["plant_part"]
+        if parts and part in PART_WORDS and part not in parts:
+            continue
         anonymous = current_consent(profile)["attribution"] == "anonymous"
-        for topic, text in _passages(contribution):
+        withheld = personal_passages(contribution, profile)
+        for passage in _passages(contribution):
+            if passage["section"] in contribution["restricted_sections"] or passage in withheld:
+                continue
             found.append({
-                "kind": "expert", "topic": topic, "text": _scrub(text, profile),
-                "credit": credit(contribution, profile),
-                "plant_part": json.loads(contribution["answers_json"])["plant_part"],
+                "kind": "expert", "topic": passage["topic"], "label": passage["label"], "text": passage["text"],
+                "credit": credit(contribution, profile), "plant_part": part,
                 "state": None if anonymous else contribution["state"],
                 "contribution_id": contribution["contribution_id"], "revision": contribution["revision"],
                 "sample": bool(profile.get("sample")),

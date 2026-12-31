@@ -70,9 +70,9 @@ function ConsentFields({ value, onChange, options, role }) {
         />
         <span>
           MAERII’s AI may use this knowledge in answers to the people chosen
-          above. The words are sent to Google Gemini to write the answer, never
-          the name, contact details, village or files. Works only with “Anyone
-          who uses MAERII”. (Optional)
+          above. The words are sent to Google Gemini to help choose what answers
+          a question, never the name, contact details, village or files. Works
+          only with “Anyone who uses MAERII”. (Optional)
         </span>
       </label>
       {!self && (

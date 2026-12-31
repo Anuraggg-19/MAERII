@@ -42,16 +42,16 @@ METHODS = {
 
 # Change the version whenever the wording changes; each consent stores the version agreed to.
 # Draft wording: needs review by the project mentors before real contributors use it.
-CONSENT_VERSION = "draft-2"
+CONSENT_VERSION = "draft-3"
 # Versions that explain the outside AI service. Older consent is never used for AI answers.
-AI_CONSENT_VERSIONS = {"draft-2"}
+AI_CONSENT_VERSIONS = {"draft-2", "draft-3"}
 CONSENT_STATEMENT = [
     "MAERII would like to record your knowledge about forest produce.",
     "Taking part is your choice. You can skip any question.",
     "You decide who may see what you share and whether your name is used.",
     "A person will review what you share before MAERII uses it.",
     "Your contact details are never published.",
-    "If you allow AI answers, the words you make public are sent to an outside AI service (Google Gemini) to write them. "
+    "If you allow AI answers, the words you make public are sent to an outside AI service (Google Gemini) to help choose what answers a question. "
     "Your name, contact details, village and files are not sent.",
     "MAERII will not use what you share to train AI models.",
     "You can change these choices or withdraw at any time.",

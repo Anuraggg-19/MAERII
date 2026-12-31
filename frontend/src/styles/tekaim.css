@@ -268,9 +268,14 @@
   margin: 6px 0;
 }
 .tk-statement-item blockquote {
-  margin: 6px 0;
-  padding-left: 12px;
-  border-left: 2px solid var(--border-light);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tk-clarify {
+  margin-top: 16px;
+}
+.tk-clarify .plain-button {
+  margin-top: 8px;
 }
 .tk-badge.tk-sample {
   border: 1px dashed var(--warm-gold);

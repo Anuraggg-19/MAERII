@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import checks, questions
 from .contributions import Conflict, ContributionService
+from .evidence import personal_passages
 from .profiles import NotFound, ProfileError, _now, current_consent
 
 MAX_NOTE = 2000
@@ -22,17 +23,21 @@ DECISIONS = {
 class ReviewService(ContributionService):
     # ── Contributor side ────────────────────────────────────────────────────
 
-    def _own_checks(self, contribution: dict, state: str) -> list[dict]:
+    def _own_checks(self, contribution: dict, state: str, profile: dict) -> list[dict]:
         return checks.own_checks(
             json.loads(contribution["answers_json"]),
             questions.build(contribution["roles"], contribution["mfp_id"]),
             contribution["mfp_id"], state, self.store.material_facts(contribution["mfp_id"]),
-        )
+        ) + [
+            {"level": "note", "section": passage["section"], "text":
+                f"“{passage['label']}” may contain a name, contact detail or exact place. MAERII will not use it in answers."}
+            for passage in personal_passages(contribution, profile)
+        ]
 
     def check(self, user: dict, contribution_id: str) -> list[dict]:
         contribution = self._owned(user, contribution_id)
         profile = self.store.get_profile(contribution["profile_id"])
-        return self._own_checks(contribution, profile["state"])
+        return self._own_checks(contribution, profile["state"], profile)
 
     def _event(self, user: dict, action: str, note: str = "") -> dict:
         return {
@@ -47,7 +52,7 @@ class ReviewService(ContributionService):
             raise Conflict()
         if not confirmed:
             raise ProfileError("Confirm that the contributor has checked and agrees with these answers")
-        problems = [i["text"] for i in self._own_checks(contribution, profile["state"]) if i["level"] == "problem"]
+        problems = [i["text"] for i in self._own_checks(contribution, profile["state"], profile) if i["level"] == "problem"]
         if problems:
             raise ProfileError(" ".join(problems))
         now = _now()
@@ -128,7 +133,7 @@ class ReviewService(ContributionService):
         view.update(self._summary(user, contribution, profile, {contribution["mfp_id"]: view["material"]}))
         view.update(
             profile=self.profiles._view(user, profile), related=related,
-            checks=self._own_checks(contribution, contribution["state"]),
+            checks=self._own_checks(contribution, contribution["state"], profile),
             events=[
                 {"action": e["action"], "note": e["note"], "at": e["at"],
                  "by": "The contributor" if e["by_role"] == "expert" else e["by"]}
