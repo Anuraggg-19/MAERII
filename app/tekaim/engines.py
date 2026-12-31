@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from .compare import _basis, _tidy, has_local_unit, stems, words
+from .compare import _basis, _tidy, needs_size, stems, words
 from .evidence import TOPICS, expert_sources
 from .profiles import NotFound
 
@@ -46,13 +46,15 @@ def _money(source: dict) -> dict:
     missing = [text for key, text in wanted.items() if not row.get(key)]
     if row.get("amount") is None:
         missing.insert(0, "the amount")
-    if has_local_unit(basis):
-        missing.append("the weight or size of the unit")
-    per = f"{_rupees(row['amount'] / unit[1])} per {unit[0]}" if unit and unit[1] != 1 and row.get("amount") is not None else None
+    unclear = needs_size(basis) or (source["question"] == "prices" and basis and not unit)
+    # "per kg" needs no repeating, but "2 x 500 g" does, although it is 1 kg too.
+    useful = unit and (unit[1] != 1 or any(c.isdigit() for c in basis))
+    per = f"{_rupees(row['amount'] / unit[1])} per {unit[0]}" if useful and row.get("amount") is not None else None
     thing = row.get("sold") or row.get("type")
     price = _rupees(row["amount"]) if row.get("amount") is not None else "amount not stated"
     details = [thing + ": " + price if thing else price, basis, row.get("place"), row.get("period")]
-    return {"text": ", ".join(filter(None, details)), "per_unit": per, "missing": missing}
+    return {"text": ", ".join(filter(None, details)), "per_unit": per, "missing": missing,
+            "clarify": "Please confirm the weight or pack size." if unclear else None}
 
 
 def _findings(prices: list[dict]) -> list[dict]:

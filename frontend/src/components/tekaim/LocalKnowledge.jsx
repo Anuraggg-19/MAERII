@@ -32,6 +32,7 @@ function Item({ item, mfpId, canOpen }) {
       {item.missing?.length > 0 && (
         <p className="tk-hint">Not stated: {item.missing.join(", ")}.</p>
       )}
+      {item.clarify && <p className="tk-hint">{item.clarify}</p>}
       <Credit item={item} />
       <div className="tk-actions">
         {canOpen && (

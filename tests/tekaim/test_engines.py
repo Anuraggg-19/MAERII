@@ -140,7 +140,32 @@ def test_units_are_converted_only_when_certain_and_gaps_are_flagged(login):
     first, second = page("market")["groups"][0]["items"]
     assert first["per_unit"] == "₹80 per kg" and first["missing"] == []
     assert second["per_unit"] is None
-    assert second["missing"] == ["where it was sold", "when", "the weight or size of the unit"]
+    assert second["missing"] == ["where it was sold", "when"]
+    assert first["clarify"] is None and second["clarify"] == "Please confirm the weight or pack size."
+
+
+@pytest.mark.parametrize("amount,basis,rate", [
+    *((100, basis, "₹200 per kg") for basis in ("1/2 kg", "½ kg", "0.5 kg", "500 g", "2 × 250 g")),
+    (100, "2 x 500 g", "₹100 per kg"), (100, "2×500g", "₹100 per kg"),
+    (150, "one basket of 5 kg", "₹30 per kg"), (90, "500 ml", "₹180 per litre"),
+    *((100, basis, None) for basis in ("1/0 kg", "0 kg", "-2 kg", "1–2 kg", "2 x ? kg", "5 kg or 2 litres")),
+])
+def test_the_rate_shown_covers_the_whole_quantity(login, amount, basis, rate):
+    verified(login, answers=prices({"amount": amount, "basis": basis}, costs=[{"type": "Transport", "amount": amount, "basis": basis}]))
+    for group in page("market")["groups"]:
+        item = group["items"][0]
+        assert f"₹{amount}, {basis}" in item["text"]  # what the person reported is always kept
+        assert item["per_unit"] == rate and bool(item["clarify"]) == (rate is None)
+
+
+def test_the_same_rate_in_different_quantities_is_one_rate(login):
+    verified(login, answers=prices({"amount": 100, "basis": "1/2 kg"}))
+    verified(login, "coord2", prices({"amount": 200}))
+    agreed = "2 accounts report ₹200 per kg for dried flowers, for the same state, market and season."
+    assert [f["text"] for f in page("market")["findings"]] == [agreed]
+    verified(login, "expert", prices({"amount": 5, "basis": "1–2 kg"}))
+    found = [f["text"] for f in page("market")["findings"]]
+    assert found[0] == agreed and len(found) == 2 and "not compared" in found[1]
 
 
 def test_prices_and_costs_are_separate(login):

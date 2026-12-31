@@ -1,7 +1,7 @@
 """Automatic checks on one account. They point things out; only a person can verify knowledge."""
 from __future__ import annotations
 
-from .compare import has_local_unit, words as _words
+from .compare import needs_size, words as _words
 from .questions import MATERIAL_PARTS
 
 PART_WORDS = {
@@ -31,7 +31,7 @@ def own_checks(answers: dict, sections: list[dict], mfp_id: int, state: str, fac
                 issues.append(_issue(
                     "problem", "economics", f"Complete {name} {number}: what it is for, the amount, and for how much."
                 ))
-            elif has_local_unit(row["basis"]):
+            elif needs_size(row["basis"]):
                 issues.append(_issue(
                     "note", "economics", f"{name.capitalize()} {number} is for “{row['basis']}”. If you can, add the weight or size.",
                 ))

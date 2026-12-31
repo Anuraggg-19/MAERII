@@ -1,7 +1,7 @@
 """Accounts are compared like with like, and nothing is guessed."""
 import pytest
 
-from app.tekaim.compare import compare, has_local_unit
+from app.tekaim.compare import _basis, compare, has_local_unit, needs_size
 
 ODISHA, KERALA = {"state": "Odisha"}, {"state": "Kerala"}
 
@@ -95,6 +95,42 @@ def test_prices(a, b, expected):
     assert kinds(a, b) == expected and kinds(b, a) == expected
 
 
+HALF, UNKNOWN = ("1/2 kg", "½ kg", "0.5 kg", "500 g", "half a kilo", "2 x 250 g", "2 × 250 g", "per ½ किलो"), (
+    "1/0 kg", "0 kg", "-2 kg", "1–2 kg", "1-2 kg", "1 to 2 kg", "2 x ? kg", "2 x kg", "x 500 g", "0 x 500 g", "1.5 x 2 kg", "per basket",
+    "5 kg or 2 litres", "about 5 kg", "2 packets 500 g", "2 half kg", "one and a half kg", "2 x 3 x 500 g", "1/2/3 kg",
+    "5 kg 2 kg", "per quintal (90 kg)", "9" * 400 + " kg", "1/" + "9" * 400 + " kg", "1,5 kg", "",
+)
+
+
+@pytest.mark.parametrize("text,expected", [
+    *((text, ("kg", 0.5)) for text in HALF),
+    ("2 x 500 g", ("kg", 1)), ("2×500g", ("kg", 1)), ("2 X 1/2 kg", ("kg", 1)), ("2 packets of 500 g each", ("kg", 1)),
+    ("1½ kg", ("kg", 1.5)), ("1 1/2 kg", ("kg", 1.5)), ("1,000 g", ("kg", 1)), ("per 5 kg bag", ("kg", 5)),
+    ("per quintal", ("kg", 100)), ("Per quintal (100 kg)", ("kg", 100)), ("one basket of 5 kg", ("kg", 5)),
+    ("basket (5 kg)", ("kg", 5)), ("for 1 kg.", ("kg", 1)), ("kg", ("kg", 1)), ("₹/kg", ("kg", 1)), ("per kg of dried flowers", ("kg", 1)),
+    ("प्रति किलो", ("kg", 1)), ("एक क्विंटल", ("kg", 100)), ("५ किलो", ("kg", 5)), ("500 ml", ("litre", 0.5)), ("per dozen", ("piece", 12)),
+    *((text, None) for text in UNKNOWN),
+])
+def test_the_whole_stated_quantity_is_read_or_nothing(text, expected):
+    assert _basis(text) == expected
+
+
+@pytest.mark.parametrize("text", HALF)
+def test_half_a_kilogram_agrees_with_the_same_rate(text):
+    # ₹100 for half a kilogram is ₹200 per kg, so ₹210 agrees and ₹700 is far away.
+    assert kinds(price(100, text), price(210)) == []
+    found = compare({"plant_part": "Flowers", **price(100, text)}, {"plant_part": "Flowers", **price(700)})[0]
+    assert "₹200 per kg here, ₹700 there" in found["text"]
+
+
+@pytest.mark.parametrize("text", [t for t in UNKNOWN if t])
+def test_an_unknown_quantity_is_never_a_contradiction(text):
+    same = {"place": "Local market", "period": "April"}
+    assert kinds(price(100, text, **same), price(9000, **same)) == ["context"]
+    repeated = kinds(price(100, text, **same), price(9000, text, **same))
+    assert "context" in repeated and "contradiction" not in repeated
+
+
 def test_costs_are_never_called_a_contradiction():
     cost = lambda amount: {"costs": [{"type": "Transport", "amount": amount, "basis": "per trip"}]}
     assert kinds(cost(10), cost(100)) == ["context"]
@@ -121,3 +157,5 @@ def test_products(a, b, expected):
 def test_units_without_a_fixed_size():
     assert has_local_unit("per basket") and has_local_unit("2 bags") and has_local_unit("एक टोकरी")
     assert not has_local_unit("per kg") and not has_local_unit("per basket of 5 kg")
+    assert needs_size("per basket") and needs_size("1–2 kg") and needs_size("2 x ? kg")
+    assert not needs_size("per trip") and not needs_size("1/2 kg") and not needs_size("")

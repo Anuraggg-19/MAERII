@@ -14,6 +14,8 @@ A month has no fixed number of days, and a basket no fixed weight.
 from __future__ import annotations
 
 import re
+import unicodedata
+from fractions import Fraction
 from typing import Iterator, Optional
 
 from .questions import SECTIONS
@@ -236,22 +238,70 @@ def _seasons(here: list, there: list, place: str) -> list[dict]:
     return [_finding("contradiction", "season", f"{text} Both are from the same state.", ", ".join(here), ", ".join(there))]
 
 
+# The quantity a price is for. The whole text must match, so nothing in it is ever skipped or guessed.
+_WHOLE = r"\d{1,3}(?:,\d{2,3})*,\d{3}|\d+"
+_SIZE = (
+    rf"(?:(?P<whole>\d+)\s+)?(?P<over>\d+)\s*/\s*(?P<under>\d+)|(?P<half>half|आधा|आधे|quarter)(?:\s+an?)?"
+    rf"|(?P<plain>(?:{_WHOLE})(?:\.\d+)?|{'|'.join(sorted(NUMBERS, key=len, reverse=True))}|an?)"
+)
+_CONTAINER = "(?:" + "|".join(sorted({re.escape(u) for u in LOCAL_UNITS} | {"pack"}, key=len, reverse=True)) + ")(?:e?s)?"
+_BASIS = re.compile(
+    r"(?:(?:₹|rs\.?|rupees)\s*(?=/|per\b))?(?:(?:for|per|each|every|/|प्रति|हर)\s*)*(?P<pack>"
+    rf"(?P<count>\d+)\s*x\s*|(?:(?P<sets>\d+|{'|'.join(NUMBERS)}|an?)\s+)?{_CONTAINER}(?P<of>\s+of\s+|\s*[(:=]\s*|\s+))?"
+    rf"(?:{_SIZE})?\s*(?P<unit>{'|'.join(AMOUNT_UNITS)}){END}"
+    rf"(?:\s+(?:{_CONTAINER}|each|of|dried|dry|fresh|raw|wet|clean|cleaned|loose|mahua|flowers?|seeds?))*\s*\)?"
+)
+_UNIT = {names: re.compile(names) for names in AMOUNT_UNITS}
+
+
+def _read_basis(text: str) -> Optional[tuple[str, Fraction]]:
+    match = _BASIS.fullmatch(text)
+    if not match or text.count("(") != text.count(")"):
+        return None
+    size, count = Fraction(1), Fraction(1)
+    if match["under"]:
+        if not int(match["under"]) or (match["whole"] and int(match["over"]) >= int(match["under"])):
+            return None
+        size = int(match["whole"] or 0) + Fraction(int(match["over"]), int(match["under"]))
+    elif match["half"]:
+        size = Fraction(1, 4 if match["half"] == "quarter" else 2)
+    elif match["plain"]:
+        plain = match["plain"].replace(",", "")
+        size = Fraction(1 if plain in ("a", "an") else NUMBERS.get(plain) or plain)
+    if match["pack"]:
+        # "2 x kg" is incomplete, and "2 packets 500 g" may mean each packet or both together.
+        sets = match["count"] or match["sets"] or "1"
+        count = Fraction(1 if sets in ("a", "an") else NUMBERS.get(sets) or int(sets))
+        if not (match["plain"] or match["half"] or match["under"]) or (match["sets"] and count != 1 and match["of"].strip() != "of"):
+            return None
+    family, factor = next(value for names, value in AMOUNT_UNITS.items() if _UNIT[names].fullmatch(match["unit"]))
+    return family, count * size * Fraction(str(factor))
+
+
 def _basis(text: str) -> Optional[tuple[str, float]]:
-    """("kg", 100) for "per quintal"; None when the size is not certain."""
-    text = _tidy(text)
-    found = {(family, high) for family, low, high in _measures(text, AMOUNT_UNITS) if low == high}
-    if not found and not re.search(r"\d", text):
-        found = {
-            unit for names, unit in AMOUNT_UNITS.items() if re.search(rf"(?<![\w.])(?:{names}){END}", text)
-        }
-        if words(text) & LOCAL_UNITS:
-            return None  # "a bag, about a few kg" has no certain size
-    return found.pop() if len(found) == 1 and next(iter(found))[1] > 0 else None
+    """("kg", 0.5) for "1/2 kg" and ("kg", 1) for "2 x 500 g"; None when the size is not certain."""
+    if len(text) > 200:
+        return None
+    text = re.sub("[¼½¾⅓⅔]", lambda m: " " + unicodedata.normalize("NFKC", m[0]), text)
+    text = " ".join(_tidy(text).replace("\u2044", "/").replace("×", " x ").split()).rstrip(". ")
+    found = _read_basis(text)
+    extra = re.fullmatch(r"(.+?)\s*\((.+)\)", text)
+    if not found and extra:  # "per quintal (100 kg)" says the same thing twice
+        outer, inner = _read_basis(extra[1]), _read_basis(extra[2])
+        found = outer if outer == inner else None
+    return (found[0], float(found[1])) if found and Fraction(1, 10**6) <= found[1] <= 10**9 else None
 
 
 def has_local_unit(text: str) -> bool:
     """A basket or bag whose size is not given."""
     return bool({w.rstrip("s") for w in words(text)} & {w.rstrip("s") for w in LOCAL_UNITS}) and not _basis(text)
+
+
+def needs_size(text: str) -> bool:
+    """A quantity was given, but not clearly enough to calculate with. "Per trip" is not a quantity."""
+    mentions = has_local_unit(text) or re.search(r"\d", text) or any(
+        re.search(rf"(?<![\w.])(?:{names}){END}", _tidy(text)) for names in AMOUNT_UNITS)
+    return bool(mentions) and not _basis(text)
 
 
 def _money(question: str, subject: str, here: list[dict], there: list[dict], place: str) -> list[dict]:
