@@ -28,7 +28,8 @@ MARKET_GROUPS = {
     "season": "When it is collected",
 }
 PUBLIC = (
-    "topic", "label", "text", "credit", "plant_part", "state", "contribution_id", "version", "sample", "recorded",
+    "topic", "label", "text", "credit", "plant_part", "state", "contribution_id", "version", "passage_id", "sample",
+    "recorded",
 )
 
 

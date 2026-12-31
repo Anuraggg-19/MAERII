@@ -524,6 +524,8 @@ def request_correction(
 class FeedbackTarget(BaseModel):
     kind: Literal["expert", "published"]
     contribution_id: Optional[str] = Field(default=None, max_length=100)
+    version: Optional[int] = Field(default=None, ge=1)
+    passage_id: Optional[str] = Field(default=None, max_length=100, pattern=r"^[a-z_]+:(single|\d{1,4})$")
     label: Optional[str] = Field(default=None, max_length=300)
     link: Optional[str] = Field(default=None, max_length=2000)
     title: Optional[str] = Field(default=None, max_length=1000)
@@ -539,8 +541,9 @@ class FeedbackBody(BaseModel):
 
 
 class FeedbackDecision(BaseModel):
-    action: Literal["start", "resolve", "dismiss", "reopen"]
+    action: Literal["start", "resolve", "dismiss", "reopen", "identify"]
     outcome: Optional[Literal["excluded", "correction", "held", "new_account"]] = None
+    passage_id: Optional[str] = Field(default=None, max_length=100)
     note: str = Field(default="", max_length=2000)
 
 
@@ -562,7 +565,7 @@ def list_feedback(user: dict = Depends(reporter), service: AccountService = Depe
 def decide_feedback(
     feedback_id: str, body: FeedbackDecision, user: dict = Depends(reviewer), service: AccountService = Depends(get_service),
 ):
-    return {"feedback": FeedbackService(service.store).decide(user, feedback_id, body.action, body.outcome, body.note)}
+    return {"feedback": FeedbackService(service.store).decide(user, feedback_id, body.action, body.outcome, body.note, body.passage_id)}
 
 
 # ── Questions (open to everyone; only public, permitted knowledge is used) ──

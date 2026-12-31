@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { tekaimRequest } from "../../services/api";
 import { Empty, ErrorBox, Loading } from "../common";
 import { Choices, Field, FormError, useSubmit } from "./fields";
@@ -38,10 +38,12 @@ const ACTIONS = {
   resolve: "Action taken",
   dismiss: "No change needed",
   reopen: "Opened again",
+  identify: "Statement identified",
 };
 
 // Opened from an answer. `target` is missing when the report is about a whole topic.
 export function ReportButton({ mfpId, topic, target, chosenByAi, subject }) {
+  const id = useId(); // two statements can share a label, but never a form
   const [state, setState] = useState("closed");
   const [kind, setKind] = useState("");
   const [comment, setComment] = useState("");
@@ -111,7 +113,7 @@ export function ReportButton({ mfpId, topic, target, chosenByAi, subject }) {
     >
       <Choices
         legend={target ? "What is wrong?" : "What would you like to say?"}
-        name={`kind-${topic}-${target?.label || target?.link || ""}`}
+        name={"kind-" + id}
         options={target ? ABOUT_STATEMENT : ABOUT_TOPIC}
         value={kind}
         onChange={setKind}
@@ -242,6 +244,55 @@ function Decide({ item, update }) {
   );
 }
 
+// Old reports name only the question. Until someone says which answer is meant,
+// every answer to that question stays out of use.
+function Identify({ item, update }) {
+  const [passage, setPassage] = useState("");
+  const { busy, error, setError, submit } = useSubmit();
+  return (
+    <form
+      className="tk-group"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!passage) return setError("Choose one statement.");
+        submit(async () => {
+          const body = { action: "identify", passage_id: passage };
+          update(
+            (
+              await tekaimRequest(`feedback/${item.feedback_id}/decision`, {
+                body,
+              })
+            ).feedback,
+          );
+        });
+      }}
+    >
+      {item.status === "resolved" && item.outcome === "excluded" && (
+        <p className="tk-hint">
+          This older report does not say which statement it is about, so none of
+          these are used until you choose.
+        </p>
+      )}
+      <Choices
+        legend="Which statement is this report about?"
+        name={"passage-" + item.feedback_id}
+        options={Object.fromEntries(
+          item.choices.map((c) => [
+            c.passage_id,
+            `${item.label} · row ${c.row}: ${c.text || "Not shown, because it is private"}`,
+          ]),
+        )}
+        value={passage}
+        onChange={setPassage}
+      />
+      <FormError>{error}</FormError>
+      <button className="plain-button" disabled={busy}>
+        Save which statement
+      </button>
+    </form>
+  );
+}
+
 function Report({ item, reviewer, openAccount, update }) {
   return (
     <li className="section-card">
@@ -257,9 +308,13 @@ function Report({ item, reviewer, openAccount, update }) {
       <p className="tk-answer">{item.comment}</p>
       {item.target_kind === "expert" && (
         <p className="tk-hint">
-          About the local account, version {item.version}: “{item.label}”.{" "}
+          About a local account: {item.label}
+          {item.row && ` · row ${item.row}`} · version {item.version}.{" "}
           {SOURCE[item.source_state]}
         </p>
+      )}
+      {item.statement && (
+        <blockquote className="tk-answer">{item.statement}</blockquote>
       )}
       {item.target_kind === "published" && (
         <p className="tk-hint">
@@ -292,6 +347,9 @@ function Report({ item, reviewer, openAccount, update }) {
         >
           Open the account
         </button>
+      )}
+      {reviewer && item.choices.length > 0 && item.status !== "open" && (
+        <Identify item={item} update={update} />
       )}
       {reviewer && <Decide key={item.status} item={item} update={update} />}
     </li>

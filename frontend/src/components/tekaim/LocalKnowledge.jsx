@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { tekaimRequest } from "../../services/api";
-import { localFor, monthName } from "../../utils/tekaim";
+import {
+  localFor,
+  monthName,
+  statementKey,
+  statementTarget,
+} from "../../utils/tekaim";
 import { ReportButton } from "./Feedback";
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -44,11 +49,7 @@ function Item({ item, mfpId, canOpen }) {
           mfpId={mfpId}
           topic={item.topic}
           subject={item.label}
-          target={{
-            kind: "expert",
-            contribution_id: item.contribution_id,
-            label: item.label,
-          }}
+          target={statementTarget(item, item.label)}
         />
       </div>
     </li>
@@ -68,9 +69,9 @@ function Group({ group, mfpId, canOpen }) {
         </p>
       )}
       <ul className="tk-list">
-        {items.map((item, i) => (
+        {items.map((item) => (
           <Item
-            key={item.contribution_id + item.label + i}
+            key={statementKey(item)}
             item={item}
             mfpId={mfpId}
             canOpen={canOpen}
@@ -245,8 +246,8 @@ export function LocalMethods({ product, items, material }) {
       <h4 className="process-section-title">
         How a local contributor makes this
       </h4>
-      {found.map((item, i) => (
-        <div className="tk-statement-item expert" key={i}>
+      {found.map((item) => (
+        <div className="tk-statement-item expert" key={statementKey(item)}>
           {item.sample && (
             <span className="tk-badge tk-sample">Made-up sample</span>
           )}

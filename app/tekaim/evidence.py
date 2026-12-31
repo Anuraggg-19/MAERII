@@ -57,8 +57,12 @@ def _plain(question: dict, value) -> str:
     return f"{value:g}" if isinstance(value, float) else str(value)
 
 
-def _passages(contribution: dict) -> Iterator[dict]:
-    """Yield each complete answer, in the contributor's own words."""
+def passages(contribution: dict) -> Iterator[dict]:
+    """Yield each complete answer, in the contributor's own words, whether or not it may be shown.
+
+    `passage_id` is the question and the row in the stored answer. A submitted version is
+    locked, so within one version it always means the same statement.
+    """
     answers = json.loads(contribution["answers_json"])
     for section in questions.build(contribution["roles"], contribution["mfp_id"]):
         for question in section["questions"]:
@@ -67,18 +71,18 @@ def _passages(contribution: dict) -> Iterator[dict]:
                 continue
             passage = {"section": section["id"], "question": question["id"], "row": None, "topic": QUESTION_TOPICS.get(question["id"], SECTION_TOPICS[section["id"]])}
             if question["kind"] != "group":
-                yield {**passage, "label": question["label"], "text": _plain(question, value)}
+                yield {**passage, "passage_id": f"{question['id']}:single", "label": question["label"], "text": _plain(question, value)}
                 continue
-            for row in value:
+            for index, row in enumerate(value):
                 fields = [(i, f) for i, f in enumerate(question["fields"]) if f["id"] in row]
                 parts = [("" if i == 0 else f["label"] + ": ") + _plain(f, row[f["id"]]) for i, f in fields]
-                yield {**passage, "label": question["item"], "text": "; ".join(parts), "row": row}
+                yield {**passage, "passage_id": f"{question['id']}:{index}", "label": question["item"], "text": "; ".join(parts), "row": row}
 
 
 def personal_passages(contribution: dict, profile: dict) -> list[dict]:
     """Answers that are withheld because they may contain a name, contact or exact place."""
     anonymous = current_consent(profile).get("attribution") == "anonymous"
-    return [p for p in _passages(contribution) if is_personal(p["text"], profile, anonymous)]
+    return [p for p in passages(contribution) if is_personal(p["text"], profile, anonymous)]
 
 
 def _linked(store, mfp_id: int, contributions: list[dict]) -> dict[str, str]:
@@ -97,7 +101,16 @@ def _linked(store, mfp_id: int, contributions: list[dict]) -> dict[str, str]:
 def usable_passages(contribution: dict, profile: dict) -> list[dict]:
     """Everything in one account that may be shown, once the account itself may be used."""
     withheld = personal_passages(contribution, profile)
-    return [p for p in _passages(contribution) if p["section"] not in contribution["restricted_sections"] and p not in withheld]
+    return [p for p in passages(contribution) if p["section"] not in contribution["restricted_sections"] and p not in withheld]
+
+
+def matching(contribution: dict, reference: dict) -> list[dict]:
+    """The statements a report is about: one, or every candidate when an old report gives only a label."""
+    if (reference.get("version") or 1) != number(contribution):
+        return []
+    if reference.get("passage_id"):
+        return [p for p in passages(contribution) if p["passage_id"] == reference["passage_id"]]
+    return [p for p in passages(contribution) if p["label"] == reference["label"] and p["topic"] == reference["topic"]]
 
 
 def expert_sources(
@@ -105,7 +118,10 @@ def expert_sources(
     limited: bool = True,
 ) -> list[dict]:
     """Permitted passages, the asked topics first. `limited` keeps the text sent to the AI service short."""
-    excluded = {(e["contribution_id"], e["label"]) for e in exclusions if e.get("target_kind") == "expert"}
+    reported: dict[str, list[dict]] = {}
+    for item in exclusions:
+        if item.get("target_kind") == "expert":
+            reported.setdefault(item["contribution_id"], []).append(item)
     found, submitted = [], store.list_submitted(mfp_id)
     linked = _linked(store, mfp_id, submitted)
     for contribution in submitted:
@@ -116,14 +132,16 @@ def expert_sources(
         if parts and part in PART_WORDS and part not in parts:
             continue
         anonymous = current_consent(profile)["attribution"] == "anonymous"
+        excluded = {p["passage_id"] for e in reported.get(contribution["contribution_id"], ()) for p in matching(contribution, e)}
         for passage in usable_passages(contribution, profile):
-            if (contribution["contribution_id"], passage["label"]) in excluded:
+            if passage["passage_id"] in excluded:
                 continue
             found.append({
                 "kind": "expert", "topic": passage["topic"], "label": passage["label"], "text": passage["text"],
                 "credit": credit(contribution, profile), "plant_part": part,
                 "state": None if anonymous else contribution["state"],
                 "contribution_id": contribution["contribution_id"], "version": number(contribution),
+                "passage_id": passage["passage_id"],
                 "account": linked[contribution["contribution_id"]],
                 "sample": bool(profile.get("sample")),
                 "question": passage["question"], "row": passage["row"], "recorded": contribution["created_at"][:7],

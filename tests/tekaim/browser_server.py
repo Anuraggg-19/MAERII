@@ -67,6 +67,26 @@ if "demo" in sys.argv:
         service.create_user(username, "Test " + username, role, "browser-test-pass")
     demo.add_samples(service.store, LocalFiles(service.settings.media_dir), "coord")
 
+if "statements" in sys.argv:
+    # Two made-up accounts with two prices each. An old report names only "Price" in the second one.
+    from app.tekaim import demo
+    from app.tekaim.media import LocalFiles
+    from app.tekaim.reviews import ReviewService
+
+    for username, role in (("coord", "coordinator"), ("rev", "reviewer")):
+        service.create_user(username, "Test " + username, role, "browser-test-pass")
+    reviews = ReviewService(service.store, LocalFiles(service.settings.media_dir))
+    for number, amounts in enumerate(((80, 120), (60, 65)), 1):
+        demo._add(reviews, service.store.get_user("coord"), {**demo.SAMPLES[0], "name": f"Sample person {number} (not real)", "answers": {"prices": [
+            {"sold": "Dried flowers", "amount": amount, "basis": "1/2 kg", "place": "Weekly market", "period": "May"} for amount in amounts
+        ]}})
+    at = "2026-01-01T00:00:00+00:00"
+    service.store.create_feedback({
+        "feedback_id": "old", "kind": "interpretation", "comment": "An old report", "mfp_id": 25, "topic": "market",
+        "target_kind": "expert", "contribution_id": list(service.store.contributions)[1], "version": 1, "label": "Price",
+        "status": "resolved", "outcome": "excluded", "by_user_id": "someone", "by_role": "expert", "created_at": at, "updated_at": at,
+    }, {"event_id": "old", "action": "report", "note": "", "by_user_id": "someone", "by": "someone", "by_role": "expert", "at": at})
+
 if "offline" in sys.argv:
     from app.tekaim import options, questions
 

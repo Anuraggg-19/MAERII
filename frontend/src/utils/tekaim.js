@@ -131,6 +131,17 @@ const nameWords = (text) =>
     .map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
 // Local accounts of the same product. The material's own name does not count, so
 // "Mahua pickle" fits "Mahua Flower Pickle" but not "Mahua Flower Laddu".
+// One exact statement: the account, its version, and the answer within it.
+export const statementTarget = (source, label) => ({
+  kind: "expert",
+  contribution_id: source.contribution_id,
+  version: source.version,
+  passage_id: source.passage_id,
+  label,
+});
+export const statementKey = (s) =>
+  `${s.contribution_id}/${s.version}/${s.passage_id}`;
+
 export function localFor(product, items, material) {
   const own = new Set(nameWords(material));
   const words = new Set(nameWords(product));

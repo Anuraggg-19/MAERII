@@ -65,6 +65,7 @@ python scripts/check_live.py
 - **On hold.** A reviewer can stop the use of a verified account at once and release it later. Only the contributor's side can change what it says.
 - **Feedback** (`feedback.py`). Logged-in experts, coordinators and reviewers can report a statement or a gap in an answer. A report publishes and changes nothing, except that a privacy report immediately puts the account on hold, or blocks the web page for that material, until a reviewer has checked it. Releasing the account is a separate step from closing the report.
 - A reviewer can stop one statement being used for one topic, ask the contributor for a correction, hold the account, or record that new knowledge is needed. The reporter sees the outcome.
+- A report is about one exact statement: the account, its version and a `passage_id` such as `prices:0` (the question and the row in the stored answer). Excluding one price leaves the others in use, on every page. Older reports gave only the question's name. If that fits several statements, all of them stay out of use until a reviewer chooses which one was meant.
 
 ## Comparing accounts
 
@@ -78,8 +79,8 @@ Known limits: conditions such as sun, shade, mat or tin are recognised from a wo
 
 1. `scope.py` works out the material, plant part, topic and state from the question, using the catalogue and no AI. Unrelated or unclear questions, and questions about another part or material, stop here: nothing is searched, sent or counted.
 2. `evidence.py` selects accounts that are verified, public, and whose contributor allowed AI use after being told about the outside service. `privacy.py` withholds any answer that may contain a name, contact detail or exact place, and the reviewer is told. This is checked for every question, again before anything is sent, and again before the answer is returned.
-3. `outside.py` searches Serper by material and topic only. Excerpts must be about the same material and plant part.
-4. Gemini **chooses** which evidence is relevant. It does not write the answer. `ask.py` shows the chosen evidence complete and in the source's own words, so an answer cannot drop a "do not", change a number or generalise. If Gemini is unavailable, evidence is picked by topic.
+3. `outside.py` searches Serper by material and topic only. The excerpt itself must be about the same material, plant part and topic. Its title can only say which material "they" are.
+4. Gemini **chooses** which evidence is relevant. It does not write the answer. `ask.py` shows the chosen evidence complete and in the source's own words, so an answer cannot drop a "do not", change a number or generalise. If Gemini is unavailable, evidence is picked by topic. If Gemini replies but leaves a published excerpt out, it stays out.
 5. Each asked topic shows local evidence, published evidence, or says which is missing and why. A stored answer expires with the oldest published excerpt it uses, after 24 hours at most.
 
 Needs `SERPER_API_KEY` and `GEMINI_API_KEY`; there is no fallback to another company. `TEKAIM_DAILY_QUESTIONS` (default 50) limits paid questions per day. The count is kept in memory and restarts with the server.
@@ -97,6 +98,7 @@ Known limits:
 
 - MAERII's own results, new or saved, are never changed, and nothing is generated again. A withdrawn, corrected or paused account disappears from every page at once.
 - No AI or search service is used, so this costs nothing.
+- A rate such as "₹200 per kg" is worked out only when the whole stated quantity is understood, such as `1/2 kg` or `2 x 500 g`. Otherwise MAERII asks for the weight or pack size and leaves the price out of comparisons.
 - Local prices, costs, the government support price and online prices stay separate. Two local prices are compared only when the product, unit, state, market, season and recording year are all stated and the same. The demand score does not change.
 - Business Plan and the assistant do not use local knowledge.
 

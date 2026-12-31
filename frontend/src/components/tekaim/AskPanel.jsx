@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { tekaimRequest } from "../../services/api";
 import { Loading } from "../common";
+import { statementKey, statementTarget } from "../../utils/tekaim";
 import { ReportButton } from "./Feedback";
 import { Field, FormError, useSubmit } from "./fields";
 
@@ -37,11 +38,7 @@ function Statement({ statement, source, report }) {
         subject={statement.label || source.title}
         target={
           expert
-            ? {
-                kind: "expert",
-                contribution_id: source.contribution_id,
-                label: statement.label,
-              }
+            ? statementTarget(source, statement.label)
             : { kind: "published", link: source.link, title: source.title }
         }
       />
@@ -93,7 +90,11 @@ function Answer({ answer, mfpId }) {
           <ul className="tk-list">
             {s.statements.map((x) => (
               <Statement
-                key={x.source}
+                key={
+                  x.kind === "expert"
+                    ? statementKey(sources[x.source])
+                    : sources[x.source].link
+                }
                 statement={x}
                 source={sources[x.source]}
                 report={{

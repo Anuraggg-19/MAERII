@@ -214,7 +214,7 @@ class AskService:
             for key, s in sources.items() if (key, t) in placed
         ]} for t in shown]
         public_fields = {
-            "expert": ("id", "kind", "credit", "plant_part", "state", "contribution_id", "version", "sample"),
+            "expert": ("id", "kind", "credit", "plant_part", "state", "contribution_id", "version", "passage_id", "sample"),
             "published": ("id", "kind", "title", "link", "site", "date", "retrieved_at"),
         }
         accounts = {(s["account"], s["sample"]) for k, s in sources.items() if k in used and s["kind"] == "expert"}

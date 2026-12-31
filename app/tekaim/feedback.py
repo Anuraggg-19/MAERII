@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from . import versions
 from .accounts import AccountError
 from .contributions import Conflict
-from .evidence import TOPICS, may_use, usable_passages
+from .evidence import TOPICS, matching, may_use, usable_passages
 from .privacy import has_contact
 from .profiles import NotFound, _now, current_consent
 
@@ -26,6 +26,7 @@ ACTIONS = {  # action: (allowed from, new status)
     "resolve": (("in_review",), "resolved"),
     "dismiss": (("in_review",), "dismissed"),
     "reopen": (("resolved", "dismissed"), "in_review"),
+    "identify": (("in_review", "resolved"), None),  # say which statement an old report is about; its status stays
 }
 HOLD_NOTE = "A privacy concern was reported. This account is not used until a reviewer has checked it."
 
@@ -35,6 +36,12 @@ def _event(user: dict, action: str, note: str = "", role: Optional[str] = None) 
         "event_id": str(uuid.uuid4()), "action": action, "note": note, "by_user_id": user["user_id"],
         "by": user["username"], "by_role": role or user["role"], "at": _now(),
     }
+
+
+def _row(passage_id: Optional[str]) -> Optional[int]:
+    """The number a person would count: "prices:0" is row 1. A single answer has no row."""
+    row = (passage_id or "").partition(":")[2]
+    return int(row) + 1 if row.isdigit() else None
 
 
 class FeedbackService:
@@ -52,13 +59,23 @@ class FeedbackService:
             return {"target_kind": "published", "link": link, "title": title[:300]}
         contribution = self.store.get_contribution(str(target.get("contribution_id") or ""))
         profile = contribution and self.store.get_profile(contribution["profile_id"])
-        if not contribution or contribution["mfp_id"] != mfp_id or not may_use(contribution, profile) or not any(
-            p["label"] == target.get("label") and p["topic"] == topic for p in usable_passages(contribution, profile)
-        ):
-            raise AccountError("This account is no longer used in answers. Ask again to see the latest answer")
+        gone = AccountError("This statement is no longer used. Reload the page to see the latest version")
+        if not contribution or contribution["mfp_id"] != mfp_id or not may_use(contribution, profile):
+            raise gone
+        version, passage_id = target.get("version"), target.get("passage_id")
+        if version != versions.number(contribution) and (version or passage_id):
+            raise gone
+        found = matching(contribution, {
+            "version": versions.number(contribution), "passage_id": passage_id, "label": target.get("label"), "topic": topic,
+        })
+        usable = [p for p in usable_passages(contribution, profile) if p in found and p["topic"] == topic]
+        if not usable:
+            raise gone
+        if len(found) > 1:
+            raise AccountError("It is not clear which statement this is about. Reload the page and report it again")
         return {
             "target_kind": "expert", "contribution_id": contribution["contribution_id"],
-            "version": versions.number(contribution), "label": target["label"],
+            "version": versions.number(contribution), "passage_id": usable[0]["passage_id"], "label": usable[0]["label"],
         }
 
     def report(self, user: dict, data: dict) -> dict:
@@ -107,6 +124,21 @@ class FeedbackService:
             return "unavailable"
         return {"verified": "current", "superseded": "updated", "on_hold": "on_hold"}.get(contribution["status"], "unavailable")
 
+    def _statements(self, feedback: dict, state: Optional[str]) -> tuple[Optional[str], list[dict]]:
+        """For the reviewer: the text reported, or the choices when an old report fits several statements.
+
+        Read from the account itself each time, and only while the account may be read.
+        """
+        if state not in ("current", "on_hold"):
+            return None, []
+        contribution = self.store.get_contribution(feedback["contribution_id"])
+        usable = usable_passages(contribution, self.store.get_profile(contribution["profile_id"]))
+        found = [
+            {"passage_id": p["passage_id"], "row": _row(p["passage_id"]), "text": p["text"] if p in usable else None}
+            for p in matching(contribution, feedback)
+        ]
+        return (found[0]["text"], []) if len(found) == 1 else (None, found)
+
     def _view(self, user: dict, feedback: dict) -> dict:
         reviewer = user["role"] == "reviewer"
         state = self._source_state(feedback)
@@ -117,7 +149,7 @@ class FeedbackService:
         names = self.store.material_names([feedback["mfp_id"]])
         view.update(
             material=names.get(feedback["mfp_id"], f"Material {feedback['mfp_id']}"),
-            topic_title=TOPICS[feedback["topic"]], source_state=state,
+            topic_title=TOPICS[feedback["topic"]], source_state=state, row=_row(feedback.get("passage_id")),
             # A username could reveal an unnamed contributor, so only the role is shown.
             reported_by="You" if feedback["by_user_id"] == user["user_id"] else feedback["by_role"],
             events=[
@@ -127,6 +159,7 @@ class FeedbackService:
             ],
         )
         if reviewer:
+            view["statement"], view["choices"] = self._statements(feedback, state)
             view["outcomes"] = list(OUTCOMES[feedback.get("target_kind")])
             view["contribution_id"] = feedback.get("contribution_id") if state not in (None, "unavailable") else None
         return view
@@ -137,13 +170,16 @@ class FeedbackService:
 
     # ── Deciding ────────────────────────────────────────────────────────────
 
-    def decide(self, user: dict, feedback_id: str, action: str, outcome: Optional[str], note: str) -> dict:
+    def decide(self, user: dict, feedback_id: str, action: str, outcome: Optional[str], note: str,
+               passage_id: Optional[str] = None) -> dict:
         feedback, note = self.store.get_feedback(feedback_id), note.strip()
         if not feedback:
             raise NotFound()
         allowed, status = ACTIONS[action]
         if feedback["status"] not in allowed:
             raise Conflict()
+        if action == "identify":
+            return self._identify(user, feedback, passage_id)
         if action != "start" and not note:
             raise AccountError("Write a short explanation for the reporter")
         if len(note) > MAX_COMMENT:
@@ -151,7 +187,9 @@ class FeedbackService:
         if action == "resolve":
             if outcome not in OUTCOMES[feedback.get("target_kind")]:
                 raise AccountError("Choose what was done about this report")
-            if outcome == "correction":
+            if outcome == "excluded" and feedback["target_kind"] == "expert":
+                self._still_exact(feedback)
+            elif outcome == "correction":
                 self.request_correction(user, feedback["contribution_id"], note)
             elif outcome == "held":
                 self._hold(user, feedback, note)
@@ -159,6 +197,29 @@ class FeedbackService:
             feedback_id, list(allowed),
             {"status": status, "outcome": outcome if action == "resolve" else None, "updated_at": _now()},
             _event(user, action, note),
+        )
+        if not saved:
+            raise Conflict()
+        return self._view(user, saved)
+
+    def _still_exact(self, feedback: dict) -> None:
+        """An exclusion must be about one statement of the version that is in use now."""
+        state = self._source_state(feedback)
+        if state not in ("current", "on_hold"):
+            raise AccountError("This account was already updated or is no longer in use. Dismiss the report and explain why")
+        found = matching(self.store.get_contribution(feedback["contribution_id"]), feedback)
+        if len(found) != 1:
+            raise AccountError("First choose which statement this report is about")
+
+    def _identify(self, user: dict, feedback: dict, passage_id: Optional[str]) -> dict:
+        _, choices = self._statements(feedback, self._source_state(feedback))
+        if feedback.get("passage_id"):
+            raise Conflict()
+        if passage_id not in [c["passage_id"] for c in choices]:
+            raise AccountError("Choose one of the statements shown")
+        saved = self.store.update_feedback(
+            feedback["feedback_id"], [feedback["status"]], {"passage_id": passage_id, "updated_at": _now()},
+            _event(user, "identify"),
         )
         if not saved:
             raise Conflict()
