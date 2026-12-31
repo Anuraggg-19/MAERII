@@ -173,6 +173,14 @@ To disable the assistant, set `ASSISTANT_ENABLED=false` and restart. Its launche
 | [Implementation specification](docs/CHATBOT_IMPLEMENTATION_SPECIFICATION.md) | Requirements, architecture, and implementation details |
 | [Local model runbook](docs/LOCAL_GPT_OSS_RUNBOOK.md) | Separate primary-workflow local-model setup |
 
+## Check the Live Database
+
+Run this on the computer that has your `.env` and `data/` folder. It only reads, and prints counts without credentials.
+
+```bash
+python scripts/check_live.py
+```
+
 ## Expert Knowledge Module (TEKAIM, in development)
 
 Collects knowledge from tribal experts, with consent and human review. It is off by default. Accounts, expert profiles and consent are available now under **Expert Knowledge** in the sidebar; the questionnaire follows. The consent wording in `app/tekaim/options.py` is a draft and must be approved before real contributors use it.
