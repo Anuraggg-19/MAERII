@@ -122,7 +122,7 @@ class ProfileService:
         view.update(
             profile_id=profile["profile_id"], created_at=profile["created_at"], updated_at=profile["updated_at"],
             materials=[names.get(i, f"Material {i}") for i in view["mfp_ids"] or []],
-            consent=consent,
+            consent=consent, sample=bool(profile.get("sample")),
             consent_history=sorted(profile["consents"], key=lambda c: c["version"], reverse=True),
             can_edit=owner and user["role"] in MANAGERS,
         )
@@ -136,11 +136,14 @@ class ProfileService:
 
     # ── Operations ──────────────────────────────────────────────────────────
 
-    def create(self, user: dict, profile: dict, consent: dict) -> dict:
+    def create(self, user: dict, profile: dict, consent: dict, sample: bool = False) -> dict:
+        """`sample` marks made-up demonstration data. The website cannot set or remove it."""
         clean = self._clean_profile(profile)
         record = self._clean_consent(user, consent, clean["name"])
         now = _now()
         clean.update(profile_id=str(uuid.uuid4()), created_by=user["user_id"], created_at=now, updated_at=now)
+        if sample:
+            clean["sample"] = True
         if user["role"] == "expert":
             # Unique in the database: one profile per expert account.
             clean["owner_user_id"] = user["user_id"]

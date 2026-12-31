@@ -56,6 +56,8 @@ def may_use(contribution: dict, profile: dict) -> bool:
 
 def credit(contribution: dict, profile: dict) -> str:
     """How the contributor asked to be described."""
+    if profile.get("sample"):
+        return "Made-up sample entry, not a real person"
     attribution = current_consent(profile)["attribution"]
     if attribution == "named" and profile.get("name"):
         return profile["name"]
@@ -114,6 +116,7 @@ def expert_sources(store, mfp_id: int, topics: list[str], state: Optional[str]) 
                 "plant_part": json.loads(contribution["answers_json"])["plant_part"],
                 "state": None if anonymous else contribution["state"],
                 "contribution_id": contribution["contribution_id"], "revision": contribution["revision"],
+                "sample": bool(profile.get("sample")),
             })
     found.sort(key=lambda item: item["topic"] not in topics)
     kept, size = [], 0

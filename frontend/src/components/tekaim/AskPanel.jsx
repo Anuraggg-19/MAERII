@@ -5,10 +5,15 @@ import { Field, FormError, useSubmit } from "./fields";
 
 function Statement({ statement, sources }) {
   const expert = statement.kind === "expert";
+  const sample = statement.sources.some((id) => sources[id].sample);
   return (
     <li className={"tk-statement-item " + statement.kind}>
-      <span className="tk-badge">
-        {expert ? "From a local contributor" : "From published sources"}
+      <span className={"tk-badge" + (sample ? " tk-sample" : "")}>
+        {sample
+          ? "Made-up sample"
+          : expert
+            ? "From a local contributor"
+            : "From published sources"}
       </span>
       <p className="tk-answer">{statement.text}</p>
       <p className="tk-hint">
@@ -43,6 +48,7 @@ function Statement({ statement, sources }) {
 function Answer({ answer }) {
   const sources = Object.fromEntries(answer.sources.map((s) => [s.id, s]));
   const count = answer.expert_accounts;
+  const samples = answer.sample_accounts;
   const empty = answer.sections.every((s) => !s.statements.length);
   return (
     <div className="tk-stack" aria-live="polite">
@@ -53,6 +59,13 @@ function Answer({ answer }) {
         Published statements come from short search excerpts, so open the link
         to check them.
       </p>
+      {samples > 0 && (
+        <p className="tk-ask-note tk-sample">
+          This answer includes {samples} made-up sample
+          {samples === 1 ? " account" : " accounts"} for demonstration. They are
+          not real knowledge, so do not rely on them.
+        </p>
+      )}
       {!answer.written_by_ai && !empty && (
         <p className="tk-ask-note">
           The AI could not write a checked answer, so the sources’ own words are
@@ -87,7 +100,7 @@ export default function AskPanel({ material }) {
   const { busy, error, submit } = useSubmit();
   const name = material.name.replace(/\s*\(.*\)/, "");
   const examples = [
-    `What are the traditional methods for collecting, drying and preserving ${name}?`,
+    `What are the traditional methods used by tribal communities for collecting, drying and preserving ${name}?`,
     `What prices and buyers are reported for ${name}?`,
   ];
   const ask = (text) =>

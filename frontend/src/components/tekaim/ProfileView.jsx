@@ -15,6 +15,12 @@ export function ConsentBadge({ consent }) {
     </span>
   );
 }
+// Made-up demonstration data must never look like a real person's knowledge.
+export function SampleBadge({ show }) {
+  return show ? (
+    <span className="tk-badge tk-sample">Made-up sample</span>
+  ) : null;
+}
 function describe(consent, options) {
   if (consent.status === "withdrawn") return "Withdrawn";
   return [
@@ -45,6 +51,7 @@ export default function ProfileView({ profile, options, onChange, onEdit }) {
     <>
       <div className="tk-heading">
         <h2>{profileName(profile)}</h2>
+        <SampleBadge show={profile.sample} />
         <ConsentBadge consent={c} />
       </div>
       {hidden ? (

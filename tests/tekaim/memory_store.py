@@ -72,6 +72,16 @@ class MemoryStore:
     def list_profiles(self, created_by=None):
         return [copy.deepcopy(p) for p in self.profiles.values() if created_by in (None, p["created_by"])]
 
+    def delete_samples(self):
+        gone = {key for key, p in self.profiles.items() if p.get("sample")}
+        contributions = {key for key, c in self.contributions.items() if c["profile_id"] in gone}
+        media_ids = [m["media_id"] for m in self.media.values() if m["contribution_id"] in contributions]
+        self.profiles = {k: v for k, v in self.profiles.items() if k not in gone}
+        self.contributions = {k: v for k, v in self.contributions.items() if k not in contributions}
+        self.media = {k: v for k, v in self.media.items() if k not in media_ids}
+        self.events = {k: v for k, v in self.events.items() if k not in contributions}
+        return len(gone), media_ids
+
     def update_profile(self, profile_id, changes):
         self.profiles[profile_id].update(changes)
         return self.get_profile(profile_id)

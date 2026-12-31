@@ -60,7 +60,8 @@ def _accept(statement: dict, sources: dict[str, dict]) -> Optional[dict]:
     if any(key not in sources or len(quote) < 3 or _flat(quote) not in _flat(sources[key]["text"]) for key, quote in evidence):
         return None
     kinds = {sources[key]["kind"] for key, _ in evidence}
-    if len(kinds) != 1:
+    # Made-up samples never share a statement with real knowledge.
+    if len(kinds) != 1 or len({bool(sources[key].get("sample")) for key, _ in evidence}) != 1:
         return None
     cited = " ".join(sources[key]["text"] for key, _ in evidence)
     if set(re.findall(r"\d+(?:\.\d+)?", text)) - set(re.findall(r"\d+(?:\.\d+)?", cited)):
@@ -175,12 +176,13 @@ class AskService:
             {"topic": t, "title": TOPICS[t], "statements": [s for s in statements if s["topic"] == t]} for t in shown
         ]
         public_fields = {
-            "expert": ("id", "kind", "credit", "plant_part", "state", "contribution_id", "revision"),
+            "expert": ("id", "kind", "credit", "plant_part", "state", "contribution_id", "revision", "sample"),
             "published": ("id", "kind", "title", "link", "site"),
         }
-        contributors = {sources[key]["contribution_id"] for key in used if sources[key]["kind"] == "expert"}
+        contributors = {(sources[key]["contribution_id"], sources[key]["sample"]) for key in used if sources[key]["kind"] == "expert"}
+        samples = sum(sample for _, sample in contributors)
         return {
             "mfp_id": mfp_id, "material": material, "question": question, "state": state,
-            "written_by_ai": written, "sections": sections, "expert_accounts": len(contributors),
+            "written_by_ai": written, "sections": sections, "expert_accounts": len(contributors) - samples, "sample_accounts": samples,
             "sources": [{f: s[f] for f in public_fields[s["kind"]]} for key, s in sources.items() if key in used],
         }

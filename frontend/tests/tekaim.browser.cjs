@@ -386,7 +386,7 @@ async function main() {
         .first()
         .click();
       await visitor
-        .getByRole("button", { name: /traditional methods for collecting/ })
+        .getByRole("button", { name: /traditional methods used/ })
         .click();
     }
     await askExample();

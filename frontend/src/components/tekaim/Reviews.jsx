@@ -3,6 +3,7 @@ import { tekaimRequest } from "../../services/api";
 import { Empty, ErrorBox, Loading, Section } from "../common";
 import { Field, FormError, useSubmit } from "./fields";
 import KnowledgeView, { History, STATUS, StatusBadge } from "./KnowledgeView";
+import { SampleBadge } from "./ProfileView";
 import { CheckList } from "./SubmitStep";
 
 const place = (r) => [r.district, r.state].filter(Boolean).join(", ");
@@ -120,6 +121,7 @@ function Review({ id, options, open, close }) {
       <div>{back}</div>
       <div className="tk-heading">
         <h2>{review.material}</h2>
+        <SampleBadge show={review.sample} />
         <StatusBadge status={review.status} />
       </div>
       <Section title="Who and where">
@@ -264,6 +266,7 @@ export default function Reviews({ options }) {
                   submitted {day(r.submitted_at)}
                 </span>
               </span>
+              <SampleBadge show={r.sample} />
               <StatusBadge status={r.status} />
             </button>
           </li>

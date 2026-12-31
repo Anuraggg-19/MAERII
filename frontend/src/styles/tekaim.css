@@ -272,3 +272,9 @@
   padding-left: 12px;
   border-left: 2px solid var(--border-light);
 }
+.tk-badge.tk-sample {
+  border: 1px dashed var(--warm-gold);
+}
+.tk-ask-note.tk-sample {
+  border-left: 3px dashed var(--warm-gold);
+}

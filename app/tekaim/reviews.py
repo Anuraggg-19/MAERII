@@ -89,7 +89,7 @@ class ReviewService(ContributionService):
                 "contribution_id", "mfp_id", "roles", "status", "revision", "submitted_at", "updated_at", "state", "district",
             )},
             "material": names.get(contribution["mfp_id"], f"Material {contribution['mfp_id']}"),
-            "contributor": shown["name"],
+            "contributor": shown["name"], "sample": shown["sample"],
             "can_decide": self._may_decide(user, contribution, profile),
         }
 

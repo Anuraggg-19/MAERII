@@ -48,4 +48,24 @@ outside.search = lambda query: [
     {"title": "Sample paper", "link": "https://example.org/paper", "site": "example.org", "text": "Flowers are kept in closed bags."}
 ]
 
+
+
+def demo_write(prompt):
+    """Stands in for Gemini in the demonstration: repeats every source with its own words as the quote."""
+    sources = json.loads(prompt.rsplit("Sources:\n", 1)[1])
+    topic = lambda text: "drying" if "dry" in text[:18] else "preservation" if "store" in text or "kept" in text else "collection"
+    return {"statements": [
+        {"topic": topic(s["text"]), "text": s["text"], "evidence": [{"id": s["id"], "quote": s["text"]}]} for s in sources
+    ]}
+
+
+if "demo" in sys.argv:
+    from app.tekaim import demo
+    from app.tekaim.media import LocalFiles
+
+    outside.write = demo_write
+    for username, role in (("coord", "coordinator"), ("rev", "reviewer")):
+        service.create_user(username, "Test " + username, role, "browser-test-pass")
+    demo.add_samples(service.store, LocalFiles(service.settings.media_dir), "coord")
+
 uvicorn.run(server.app, host="127.0.0.1", port=int(sys.argv[1]), log_level="warning")

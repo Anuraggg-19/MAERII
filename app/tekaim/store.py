@@ -167,6 +167,24 @@ class Neo4jStore:
             "MATCH (p:TekaimProfile) WHERE $created_by IS NULL OR p.created_by = $created_by", created_by=created_by
         )
 
+    def delete_samples(self) -> tuple[int, list[str]]:
+        """Delete only profiles marked as samples, with everything under them. Returns their count and media IDs."""
+        row = self._run(
+            """
+            OPTIONAL MATCH (p:TekaimProfile {sample: true})
+            OPTIONAL MATCH (p)-[:HAS_CONSENT]->(s:TekaimConsent)
+            OPTIONAL MATCH (p)-[:HAS_CONTRIBUTION]->(c:TekaimContribution)
+            OPTIONAL MATCH (c)-[:HAS_MEDIA]->(m:TekaimMedia)
+            OPTIONAL MATCH (c)-[:HAS_EVENT]->(e:TekaimEvent)
+            WITH collect(DISTINCT p) AS profiles, collect(DISTINCT s) AS consents, collect(DISTINCT c) AS contributions,
+                 collect(DISTINCT m) AS media, collect(DISTINCT m.media_id) AS media_ids, collect(DISTINCT e) AS events
+            WITH size(profiles) AS count, media_ids, profiles + consents + contributions + media + events AS nodes
+            FOREACH (n IN nodes | DETACH DELETE n)
+            RETURN count, media_ids
+            """
+        )[0]
+        return row["count"], row["media_ids"]
+
     def update_profile(self, profile_id: str, changes: dict) -> dict:
         self._run(
             "MATCH (p:TekaimProfile {profile_id: $profile_id}) SET p += $changes",

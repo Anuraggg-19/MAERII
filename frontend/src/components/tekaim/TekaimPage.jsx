@@ -9,7 +9,11 @@ import Questionnaire from "./Questionnaire";
 import { flushDraft } from "./useDraft";
 import ContributionView from "./ContributionView";
 import Reviews from "./Reviews";
-import ProfileView, { ConsentBadge, profileName } from "./ProfileView";
+import ProfileView, {
+  ConsentBadge,
+  SampleBadge,
+  profileName,
+} from "./ProfileView";
 
 function Login({ done }) {
   const [form, setForm] = useState({ username: "", password: "" });
@@ -202,6 +206,7 @@ function Profiles({ user, options }) {
                   {p.materials.length ? " · " + p.materials.join(", ") : ""}
                 </span>
               </span>
+              <SampleBadge show={p.sample} />
               <ConsentBadge consent={p.consent} />
             </button>
           </li>

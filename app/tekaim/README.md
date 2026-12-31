@@ -46,6 +46,10 @@ TEKAIM_TEST_NEO4J_URI=bolt://127.0.0.1:7688 python -m pytest tests/tekaim -q
 
 Questions live in `questions.py`. Change `QUESTIONNAIRE_VERSION` whenever their meaning changes.
 
+## Demonstration
+
+See [docs/TEKAIM_DEMO.md](../../docs/TEKAIM_DEMO.md). `demo.py` holds clearly marked, made-up samples; `scripts/tekaim_demo.py` adds, rehearses and removes them. `node tests/tekaim.demo.browser.cjs` follows the same steps in a browser.
+
 ## Check the Live Database
 
 Run this on the computer that has your `.env` and `data/` folder. It only reads, and prints counts without credentials.
