@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from .accounts import AccountError, AccountService, LoginFailed
 from .ask import AskService, LimitReached
 from .config import Settings
+from .feedback import FeedbackService
 from .contributions import Conflict
 from .media import EXTENSIONS, Incoming, LocalFiles
 from .options import as_dict
@@ -403,7 +404,7 @@ class SubmitBody(BaseModel):
 
 
 class DecisionBody(BaseModel):
-    action: Literal["start", "verify", "return", "reject"]
+    action: Literal["start", "verify", "return", "reject", "hold", "release"]
     revision: int
     note: str = Field(default="", max_length=4000)
 
@@ -415,7 +416,19 @@ reviewer = require_role("reviewer")
 def check_contribution(
     contribution_id: str, user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
 ):
-    return {"checks": service.check(user, contribution_id)}
+    return {"checks": service.check(user, contribution_id), "changes": service.draft_changes(user, contribution_id)}
+
+
+class CorrectionBody(BaseModel):
+    reason: str = Field(max_length=2000)
+
+
+@router.post("/contributions/{contribution_id}/correction", status_code=201)
+def correct_contribution(
+    contribution_id: str, body: CorrectionBody,
+    user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
+):
+    return {"contribution": service.correct(user, contribution_id, body.reason)}
 
 
 @router.post("/contributions/{contribution_id}/submit")
@@ -442,6 +455,66 @@ def decide_review(
     user: dict = Depends(reviewer), service: ReviewService = Depends(get_reviews),
 ):
     return service.decide(user, contribution_id, body.action, body.revision, body.note)
+
+
+class RequestBody(BaseModel):
+    note: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/reviews/{contribution_id}/request")
+def request_correction(
+    contribution_id: str, body: RequestBody, user: dict = Depends(reviewer),
+    service: ReviewService = Depends(get_reviews),
+):
+    service.review(user, contribution_id)  # refuses what this reviewer may not see
+    FeedbackService(service.store).request_correction(user, contribution_id, body.note.strip())
+    return {"requested": True}
+
+
+# ── Feedback on answers ─────────────────────────────────────────────────────
+
+class FeedbackTarget(BaseModel):
+    kind: Literal["expert", "published"]
+    contribution_id: Optional[str] = Field(default=None, max_length=100)
+    label: Optional[str] = Field(default=None, max_length=300)
+    link: Optional[str] = Field(default=None, max_length=2000)
+    title: Optional[str] = Field(default=None, max_length=1000)
+
+
+class FeedbackBody(BaseModel):
+    mfp_id: int
+    topic: str = Field(max_length=50)
+    kind: Literal["interpretation", "attribution", "outdated", "privacy", "missing", "experience"]
+    comment: str = Field(max_length=2000)
+    target: Optional[FeedbackTarget] = None
+    chosen_by_ai: bool = False
+
+
+class FeedbackDecision(BaseModel):
+    action: Literal["start", "resolve", "dismiss", "reopen"]
+    outcome: Optional[Literal["excluded", "correction", "held", "new_account"]] = None
+    note: str = Field(default="", max_length=2000)
+
+
+reporter = require_role("expert", "coordinator", "reviewer")
+
+
+@router.post("/feedback", status_code=201)
+def report_answer(body: FeedbackBody, user: dict = Depends(reporter), service: AccountService = Depends(get_service)):
+    data = {**body.__dict__, "target": body.target.__dict__ if body.target else None}
+    return {"feedback": FeedbackService(service.store).report(user, data)}
+
+
+@router.get("/feedback")
+def list_feedback(user: dict = Depends(reporter), service: AccountService = Depends(get_service)):
+    return {"feedback": FeedbackService(service.store).list(user)}
+
+
+@router.post("/feedback/{feedback_id}/decision")
+def decide_feedback(
+    feedback_id: str, body: FeedbackDecision, user: dict = Depends(reviewer), service: AccountService = Depends(get_service),
+):
+    return {"feedback": FeedbackService(service.store).decide(user, feedback_id, body.action, body.outcome, body.note)}
 
 
 # ── Questions (open to everyone; only public, permitted knowledge is used) ──

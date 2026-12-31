@@ -2,21 +2,26 @@
 from __future__ import annotations
 
 import json
+import shutil
 import uuid
 from pathlib import Path
+from typing import Optional
 
-from . import checks, questions
+from . import checks, questions, versions
 from .contributions import Conflict, ContributionService
 from .evidence import personal_passages
 from .profiles import NotFound, ProfileError, _now, current_consent
 
-MAX_NOTE = 2000
+MAX_NOTE, MAX_REASON = 2000, 500
 # action: (allowed from, new status, note required)
 DECISIONS = {
     "start": (("submitted",), "under_review", False),
     "verify": (("under_review",), "verified", False),
     "return": (("under_review",), "draft", True),
     "reject": (("under_review",), "rejected", True),
+    # A safety stop for approved knowledge, for example while a concern is checked.
+    "hold": (("verified",), "on_hold", True),
+    "release": (("on_hold",), "verified", True),
 }
 
 
@@ -34,10 +39,76 @@ class ReviewService(ContributionService):
             for passage in personal_passages(contribution, profile)
         ]
 
+    # ── Corrections ─────────────────────────────────────────────────────────
+
+    def correct(self, user: dict, contribution_id: str, reason: str) -> dict:
+        """Start a new version as a draft. The approved version stays in use until the new one is approved."""
+        old = self._owned(user, contribution_id)
+        self._consenting_profile(user, old["profile_id"])
+        reason = reason.strip()
+        if not 5 <= len(reason) <= MAX_REASON:
+            raise ProfileError(f"Say what should be corrected, in 5 to {MAX_REASON} characters")
+        entry = versions.entry_id(old)
+        known = self.store.list_versions(entry)
+        if old["status"] not in versions.CURRENT:
+            raise ProfileError("Only the current approved version can be corrected")
+        if any(c["status"] in versions.OPEN for c in known):
+            raise ProfileError("A correction of this account is already in progress")
+        now, new_id = _now(), str(uuid.uuid4())
+        media = []
+        try:
+            for item in self.store.list_media(contribution_id):
+                # Each version keeps its own files, so changing one never affects another.
+                path = self.files.path(item["media_id"])
+                if not path:
+                    raise ProfileError("A file of this account is missing, so it cannot be corrected here")
+                copy, media_id = self.files.temporary(), str(uuid.uuid4())
+                try:
+                    shutil.copyfile(path, copy)
+                    self.files.keep(copy, media_id)
+                finally:
+                    copy.unlink(missing_ok=True)
+                media.append({**item, "media_id": media_id, "contribution_id": new_id})
+            created = self.store.create_correction({
+                **{key: old[key] for key in ("profile_id", "mfp_id", "roles", "answers_json", "restricted_sections")},
+                "contribution_id": new_id, "entry_id": entry, "parent_id": contribution_id,
+                "version": max(map(versions.number, known)) + 1, "correction_reason": reason,
+                "status": "draft", "revision": 1, "questionnaire_version": questions.QUESTIONNAIRE_VERSION,
+                "created_by": user["user_id"], "created_at": now, "updated_at": now,
+            }, media, self._event(user, "correct", reason))
+            if not created:
+                raise Conflict()
+        except BaseException:
+            for item in media:
+                self._delete_file(item["media_id"])
+            raise
+        return self.get(user, new_id)
+
+    def _changes(self, contribution: dict, place: dict) -> Optional[list[dict]]:
+        """Before and after, or None for a first version."""
+        if not contribution.get("parent_id"):
+            return None
+        old = self.store.get_contribution(contribution["parent_id"])
+        return versions.changes(
+            old, contribution, self.store.list_media(old["contribution_id"]),
+            self.store.list_media(contribution["contribution_id"]), place,
+        )
+
+    def _versions(self, contribution: dict) -> list[dict]:
+        return [
+            {**{key: c.get(key) for key in ("contribution_id", "status", "correction_reason", "submitted_at", "verified_at")},
+             "version": versions.number(c)}
+            for c in self.store.list_versions(versions.entry_id(contribution))
+        ]
+
     def check(self, user: dict, contribution_id: str) -> list[dict]:
         contribution = self._owned(user, contribution_id)
         profile = self.store.get_profile(contribution["profile_id"])
         return self._own_checks(contribution, profile["state"], profile)
+
+    def draft_changes(self, user: dict, contribution_id: str) -> Optional[list[dict]]:
+        contribution = self._owned(user, contribution_id)
+        return self._changes(contribution, self.store.get_profile(contribution["profile_id"]))
 
     def _event(self, user: dict, action: str, note: str = "") -> dict:
         return {
@@ -55,12 +126,22 @@ class ReviewService(ContributionService):
         problems = [i["text"] for i in self._own_checks(contribution, profile["state"], profile) if i["level"] == "problem"]
         if problems:
             raise ProfileError(" ".join(problems))
+        if self._changes(contribution, profile) == []:
+            raise ProfileError("Nothing has been changed yet, so there is nothing to review")
         now = _now()
         # The place is copied, so later profile edits cannot change what was reviewed.
         saved = self.store.transition(contribution_id, ["draft"], revision, {
             "status": "submitted", "submitted_at": now, "updated_at": now,
             "state": profile["state"], "district": profile["district"],
-        }, self._event(user, "submit"))
+            "consent_id": current_consent(profile)["consent_id"],
+        }, {
+            **self._event(user, "submit"),
+            # Exactly what was submitted, kept even if it is returned and edited again.
+            "snapshot_json": json.dumps({
+                **{key: contribution[key] for key in ("answers_json", "restricted_sections", "roles", "questionnaire_version")},
+                "media_ids": [item["media_id"] for item in self.store.list_media(contribution_id)],
+            }, ensure_ascii=False),
+        })
         if not saved:
             raise Conflict()
         return self.get(user, contribution_id)
@@ -70,9 +151,10 @@ class ReviewService(ContributionService):
         # Contributors see what was decided and why, but not which reviewer did it.
         view["events"] = [
             {"action": e["action"], "note": e["note"], "at": e["at"],
-             "by": "Reviewer" if e["by_role"] == "reviewer" else e["by"]}
+             "by": {"reviewer": "Reviewer", "reporter": "MAERII team"}.get(e["by_role"], e["by"])}
             for e in self.store.list_events(contribution_id)
         ]
+        view["versions"] = self._versions(view)
         return view
 
     # ── Reviewer side ───────────────────────────────────────────────────────
@@ -93,6 +175,7 @@ class ReviewService(ContributionService):
             **{key: contribution[key] for key in (
                 "contribution_id", "mfp_id", "roles", "status", "revision", "submitted_at", "updated_at", "state", "district",
             )},
+            "version": versions.number(contribution),
             "material": names.get(contribution["mfp_id"], f"Material {contribution['mfp_id']}"),
             "contributor": shown["name"], "sample": shown["sample"],
             "can_decide": self._may_decide(user, contribution, profile),
@@ -119,7 +202,8 @@ class ReviewService(ContributionService):
         profiles, related = self._consenting(), []
         same_file = set(self.store.contributions_sharing_files(contribution_id))
         for other in self.store.list_submitted(contribution["mfp_id"]):
-            if other["contribution_id"] == contribution_id or other["profile_id"] not in profiles:
+            if other["profile_id"] not in profiles or other["status"] == "superseded" \
+                    or versions.entry_id(other) == versions.entry_id(contribution):
                 continue
             related.append({
                 **{key: other[key] for key in ("contribution_id", "status", "state", "district", "submitted_at")},
@@ -136,9 +220,10 @@ class ReviewService(ContributionService):
             checks=self._own_checks(contribution, contribution["state"], profile),
             events=[
                 {"action": e["action"], "note": e["note"], "at": e["at"],
-                 "by": "The contributor" if e["by_role"] == "expert" else e["by"]}
+                 "by": {"expert": "The contributor", "reporter": "Someone who reported it"}.get(e["by_role"], e["by"])}
                 for e in self.store.list_events(contribution_id)
             ],
+            changes=self._changes(contribution, contribution), versions=self._versions(contribution),
         )
         return view
 
@@ -156,7 +241,15 @@ class ReviewService(ContributionService):
         changes = {"status": status, "updated_at": now}
         if action == "verify":
             changes["verified_at"] = now
-        if not self.store.transition(contribution_id, list(allowed), revision, changes, self._event(user, action, note)):
+        event = self._event(user, action, note)
+        if action == "verify" and contribution.get("parent_id"):
+            saved = self.store.promote(
+                contribution_id, contribution["parent_id"], revision, changes, event,
+                self._event(user, "supersede", f"Replaced by version {versions.number(contribution)}"),
+            )
+        else:
+            saved = self.store.transition(contribution_id, list(allowed), revision, changes, event)
+        if not saved:
             raise Conflict()
         return {"status": status}
 

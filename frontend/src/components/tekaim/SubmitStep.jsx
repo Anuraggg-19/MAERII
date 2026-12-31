@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { tekaimRequest } from "../../services/api";
 import { ErrorBox, Loading } from "../common";
+import { Changes } from "./Corrections";
 import { FormError, useSubmit } from "./fields";
 
 export function CheckList({ checks, onOpen }) {
@@ -34,6 +35,7 @@ export default function SubmitStep({
   own,
 }) {
   const [checks, setChecks] = useState(null);
+  const [changes, setChanges] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const { busy, error, submit } = useSubmit();
@@ -44,7 +46,9 @@ export default function SubmitStep({
       // The checks read the saved answers, so save the latest ones first.
       if (!(await save()))
         throw new Error("Your latest answers are not saved.");
-      setChecks((await tekaimRequest(url + "/checks")).checks);
+      const result = await tekaimRequest(url + "/checks");
+      setChanges(result.changes);
+      setChecks(result.checks);
     } catch (e) {
       setLoadError(e.message);
     }
@@ -54,17 +58,26 @@ export default function SubmitStep({
   }, []);
   if (loadError) return <ErrorBox message={loadError} retry={load} />;
   if (!checks) return <Loading>Checking the answers…</Loading>;
-  const blocked = checks.some((c) => c.level === "problem");
+  const unchanged = changes?.length === 0;
+  const blocked = unchanged || checks.some((c) => c.level === "problem");
   return (
     <>
       <p>
-        {blocked
-          ? "Please fix these points before submitting."
-          : checks.length
-            ? "Ready to submit. The notes below are only suggestions."
-            : "Ready to submit."}
+        {unchanged
+          ? "Change what needs correcting before submitting."
+          : blocked
+            ? "Please fix these points before submitting."
+            : checks.length
+              ? "Ready to submit. The notes below are only suggestions."
+              : "Ready to submit."}
       </p>
       <CheckList checks={checks} onOpen={openSection} />
+      {changes && (
+        <>
+          <h4>What changes</h4>
+          <Changes changes={changes} />
+        </>
+      )}
       <p className="tk-hint">
         After you submit, the answers are locked and a reviewer reads them. The
         reviewer can approve them, return them for changes, or reject them.

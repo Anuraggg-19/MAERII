@@ -99,6 +99,13 @@ export default function Contributions({ profile, options, open }) {
           <li className="tk-heading" key={c.contribution_id}>
             <div>
               <strong>{c.material}</strong> <StatusBadge status={c.status} />
+              {(c.version > 1 || c.status === "superseded") && (
+                <span className="tk-hint"> Version {c.version}</span>
+              )}
+              {c.change_requested &&
+                ["verified", "on_hold"].includes(c.status) && (
+                  <div>A reviewer asked for a correction.</div>
+                )}
               <div className="tk-hint">
                 {c.roles.map((r) => options.contributor_types[r]).join(", ")} ·
                 last saved {new Date(c.updated_at).toLocaleString("en-IN")}

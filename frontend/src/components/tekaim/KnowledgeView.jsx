@@ -9,6 +9,8 @@ export const STATUS = {
   under_review: "Under review",
   verified: "Verified",
   rejected: "Not approved",
+  on_hold: "On hold",
+  superseded: "Replaced",
 };
 const ACTIONS = {
   submit: "Submitted for review",
@@ -16,11 +18,21 @@ const ACTIONS = {
   verify: "Verified",
   return: "Returned for changes",
   reject: "Not approved",
+  hold: "Put on hold: not used in answers",
+  release: "Back in use",
+  correct: "Correction started",
+  request: "Correction asked for",
+  supersede: "Replaced by a newer version",
 };
 const when = (value) => new Date(value).toLocaleString("en-IN");
 
 export function StatusBadge({ status }) {
-  const tone = { verified: "given", rejected: "withdrawn" }[status] || "";
+  const tone =
+    {
+      verified: "given",
+      rejected: "withdrawn",
+      on_hold: "withdrawn",
+    }[status] || "";
   return <span className={"tk-badge " + tone}>{STATUS[status]}</span>;
 }
 export function History({ events }) {

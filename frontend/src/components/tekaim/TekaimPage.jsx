@@ -3,6 +3,7 @@ import { tekaimRequest } from "../../services/api";
 import { Empty, ErrorBox, Loading } from "../common";
 import Accounts, { PasswordForm } from "./Accounts";
 import Contributions from "./Contributions";
+import Feedback from "./Feedback";
 import { Field, FormError, useSubmit } from "./fields";
 import { ConsentForm, EditForm, RegisterForm } from "./ProfileForms";
 import Questionnaire from "./Questionnaire";
@@ -124,8 +125,11 @@ function Profiles({ user, options }) {
   if (profile && contribution && contribution.status !== "draft")
     return (
       <ContributionView
+        key={contribution.contribution_id}
         contribution={contribution}
         options={options}
+        active={profile.consent.status === "given"}
+        open={setContribution}
         close={() => setContribution(null)}
       />
     );
@@ -216,6 +220,25 @@ function Profiles({ user, options }) {
   );
 }
 
+const TABS = {
+  expert: [
+    ["experts", "My knowledge"],
+    ["feedback", "Feedback"],
+  ],
+  coordinator: [
+    ["experts", "Experts"],
+    ["feedback", "Feedback"],
+  ],
+  reviewer: [
+    ["reviews", "Reviews"],
+    ["feedback", "Feedback"],
+    ["experts", "Experts"],
+  ],
+  admin: [
+    ["experts", "Experts"],
+    ["accounts", "Accounts"],
+  ],
+};
 const home = (user) => (user.role === "reviewer" ? "reviews" : "experts");
 
 export default function TekaimPage() {
@@ -224,6 +247,7 @@ export default function TekaimPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState("experts");
+  const [account, setAccount] = useState("");
   async function start(loggedIn) {
     setError("");
     try {
@@ -240,8 +264,11 @@ export default function TekaimPage() {
   useEffect(() => {
     start();
   }, []);
-  async function openPassword() {
-    if (await flushDraft()) setTab("password");
+  async function go(id) {
+    // Leaving an open questionnaire must not lose its latest answers.
+    if (!(await flushDraft())) return;
+    setAccount("");
+    setTab(id);
   }
   async function logout() {
     if (!(await flushDraft())) {
@@ -267,22 +294,17 @@ export default function TekaimPage() {
           Logged in as <strong>{user.display_name}</strong>
         </span>
         <div className="tk-actions">
-          {(user.role === "admin" || user.role === "reviewer") &&
-            [
-              ...(user.role === "reviewer" ? [["reviews", "Reviews"]] : []),
-              ["experts", "Experts"],
-              ...(user.role === "admin" ? [["accounts", "Accounts"]] : []),
-            ].map(([id, label]) => (
-              <button
-                key={id}
-                className="plain-button"
-                aria-pressed={tab === id}
-                onClick={() => setTab(id)}
-              >
-                {label}
-              </button>
-            ))}
-          <button className="plain-button" onClick={openPassword}>
+          {TABS[user.role].map(([id, label]) => (
+            <button
+              key={id}
+              className="plain-button"
+              aria-pressed={tab === id}
+              onClick={() => go(id)}
+            >
+              {label}
+            </button>
+          ))}
+          <button className="plain-button" onClick={() => go("password")}>
             Change password
           </button>
           <button className="plain-button" onClick={logout}>
@@ -299,7 +321,15 @@ export default function TekaimPage() {
           }}
         />
       ) : tab === "reviews" ? (
-        <Reviews options={options} />
+        <Reviews key={account} options={options} first={account} />
+      ) : tab === "feedback" ? (
+        <Feedback
+          user={user}
+          openAccount={(id) => {
+            setAccount(id);
+            setTab("reviews");
+          }}
+        />
       ) : tab === "accounts" ? (
         <Accounts me={user} />
       ) : (

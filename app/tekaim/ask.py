@@ -61,7 +61,7 @@ class AskService:
                 raise LimitReached()
             self._used += 1
 
-    def _published(self, mfp_id: int, material: str, scope: Scope) -> tuple[list[dict], str, float]:
+    def _published(self, mfp_id: int, material: str, scope: Scope, blocked: set) -> tuple[list[dict], str, float]:
         """Search by material and topic only; the person's own question is never sent.
 
         Returns the suitable excerpts, the search status, and when the first of them expires.
@@ -86,6 +86,7 @@ class AskService:
             for item in saved[1] or []:
                 words = f"{item['title']} {item['text']}"
                 topics = [t for t in topics_in(words) if t in scope.topics] or (["about"] if scope.topics == ["about"] else [])
+                topics = [t for t in topics if not {(item["link"], t), (item["link"], "")} & blocked]
                 if topics and fits(words, material, scientific_name):
                     found.setdefault(item["link"], {**item, "topics": topics})
         sources = [{"id": f"W{i}", "kind": "published", **item} for i, item in enumerate(found.values(), 1)]
@@ -116,23 +117,27 @@ class AskService:
     def _attempt(self, mfp_id: int, material: str, question: str, scope: Scope) -> Optional[dict]:
         """Return an answer, or None when someone changed the evidence or permission meanwhile."""
         def permitted():
-            return expert_sources(self.store, mfp_id, scope.topics, scope.state, scope.parts)
+            exclusions = self.store.list_exclusions(mfp_id)
+            blocked = sorted((e["link"], "" if e["kind"] == "privacy" else e["topic"])
+                             for e in exclusions if e.get("target_kind") == "published")
+            return expert_sources(self.store, mfp_id, scope.topics, scope.state, scope.parts, exclusions), blocked
 
-        expert = permitted()
+        current = permitted()
+        expert, blocked = current
         # The key covers the evidence, so a withdrawn or changed account never comes from the cache.
-        key = hashlib.sha256(json.dumps([mfp_id, question.casefold(), expert], sort_keys=True).encode()).hexdigest()
+        key = hashlib.sha256(json.dumps([mfp_id, question.casefold(), expert, blocked], sort_keys=True).encode()).hexdigest()
         with self._lock:
             expires, answer = self._answers.get(key, (0, None))
             if answer and self.clock() < expires:
                 self._answers.move_to_end(key)
                 return answer
         self._count()
-        published, search_status, expires = self._published(mfp_id, material, scope)
+        published, search_status, expires = self._published(mfp_id, material, scope, set(blocked))
         sources = {item["id"]: item for item in expert + published}
 
         chosen = None
         if sources:
-            if permitted() != expert:  # searching takes time, so check again before sending
+            if permitted() != current:  # searching takes time, so check again before sending
                 return None
             # Only these fields leave MAERII: no names, contacts, exact places or files.
             data = [
@@ -145,7 +150,7 @@ class AskService:
                 f"Question: {json.dumps(question, ensure_ascii=False)}",
                 "Sources:\n" + json.dumps(data, ensure_ascii=False),
             ))), sources)
-            if permitted() != expert:
+            if permitted() != current:
                 return None
         answer = {
             "status": "answered", "mfp_id": mfp_id, "material": material, "question": question, "state": scope.state,
@@ -202,7 +207,7 @@ class AskService:
             for key, s in sources.items() if (key, t) in placed
         ]} for t in shown]
         public_fields = {
-            "expert": ("id", "kind", "credit", "plant_part", "state", "contribution_id", "revision", "sample"),
+            "expert": ("id", "kind", "credit", "plant_part", "state", "contribution_id", "version", "sample"),
             "published": ("id", "kind", "title", "link", "site", "date", "retrieved_at"),
         }
         accounts = {(s["contribution_id"], s["sample"]) for k, s in sources.items() if k in used and s["kind"] == "expert"}

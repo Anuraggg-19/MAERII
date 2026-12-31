@@ -446,6 +446,99 @@ async function main() {
     await visitor.getByText("No verified local account is available").waitFor();
     assert.equal(await visitor.locator(".tk-ask blockquote").count(), 0);
 
+    // A correction: the approved version stays in use until the new one is approved.
+    await coord.getByRole("button", { name: "View" }).click();
+    await coord
+      .getByLabel("What should be corrected?")
+      .fill("The drying step was wrong");
+    await coord.getByRole("button", { name: "Start correction" }).click();
+    await coord.getByText("Correction, version 2").waitFor();
+    await coord.getByRole("button", { name: /Check and submit/ }).click();
+    await coord.getByText("Change what needs correcting").waitFor();
+    await coord.getByRole("button", { name: /Cleaning, drying/ }).click();
+    await coord.getByLabel("How do you dry it?").fill("Better drying");
+    await coord.getByRole("button", { name: /Check and submit/ }).click();
+    await coord.locator(".tk-change", { hasText: "Better drying" }).waitFor();
+    await check(coord, "correction-submit");
+    await coord.getByLabel(/I read the answers back/).check();
+    await coord.getByRole("button", { name: "Submit for review" }).click();
+    await coord.getByText("Waiting for review").waitFor();
+    const quoted = (text) =>
+      visitor.locator("blockquote", { hasText: text }).first().waitFor();
+    await askExample();
+    await quoted("Sample drying");
+    await openReview();
+    await reviewer
+      .locator(".tk-change", { hasText: "Better drying" })
+      .getByText("Sample drying")
+      .waitFor();
+    await reviewer.getByRole("button", { name: "Start review" }).click();
+    await reviewer.getByLabel("Note to the contributor").waitFor();
+    await check(reviewer, "correction-review");
+    await reviewer.setViewportSize({ width: 375, height: 740 });
+    await check(reviewer, "correction-review-phone");
+    await reviewer.setViewportSize({ width: 1280, height: 900 });
+    await reviewer.getByRole("button", { name: "Verify" }).click();
+    await reviewer.getByRole("button", { name: "Put on hold" }).waitFor();
+    await reviewer.getByRole("button", { name: "Open version 1" }).click();
+    await reviewer.getByText("Replaced by version 2").waitFor();
+    await askExample();
+    await quoted("Better drying");
+    assert.ok(!(await visitor.content()).includes("Sample drying"));
+
+    // Reporting needs a login; a privacy report stops the use until it is checked.
+    await visitor
+      .getByRole("button", { name: /Report this statement: How do you dry/ })
+      .click();
+    await visitor.getByRole("link", { name: /log in to Expert/ }).waitFor();
+    const reporter = await coord.context().newPage();
+    reporter.setDefaultTimeout(8000);
+    await reporter.goto(url);
+    await reporter
+      .getByRole("button", { name: /Mahua Flowers/ })
+      .first()
+      .click();
+    await reporter
+      .getByRole("button", { name: /traditional methods used/ })
+      .click();
+    await reporter
+      .getByRole("button", { name: /Report this statement: How do you dry/ })
+      .click();
+    await reporter.getByLabel("It reveals something private").check();
+    await reporter.getByLabel("Explain briefly").fill("Please check this one");
+    await check(reporter, "report", ".tk-ask");
+    await reporter.getByRole("button", { name: "Send report" }).click();
+    await reporter.getByText("it is not used in new answers").waitFor();
+    await reporter.close();
+    await askExample();
+    await visitor.getByText("No verified local account is available").waitFor();
+    await reviewer.getByRole("button", { name: "Feedback" }).click();
+    await reviewer.getByText("Please check this one").waitFor();
+    await reviewer.getByRole("button", { name: "Start checking" }).click();
+    await reviewer.getByRole("button", { name: "Take this action" }).click();
+    await reviewer.getByText("Choose what to do about").waitFor();
+    await check(reviewer, "feedback");
+    await reviewer.setViewportSize({ width: 375, height: 740 });
+    await check(reviewer, "feedback-phone");
+    await reviewer.setViewportSize({ width: 1280, height: 900 });
+    await reviewer.getByLabel("Explanation").fill("Nothing private here");
+    await reviewer.getByRole("button", { name: "No change needed" }).click();
+    await reviewer.getByRole("button", { name: "Finished (1)" }).click();
+    await reviewer.getByRole("button", { name: "Open the account" }).click();
+    await reviewer
+      .getByLabel("Why is it safe to use again?")
+      .fill("Checked, nothing private");
+    await reviewer.getByRole("button", { name: "Put back in use" }).click();
+    await reviewer.getByRole("button", { name: "Put on hold" }).waitFor();
+    await askExample();
+    await quoted("Better drying");
+    await coord.getByRole("button", { name: "Feedback" }).click();
+    await coord.getByRole("button", { name: "Finished (1)" }).click();
+    await coord.getByText("Nothing private here").waitFor();
+    await check(coord, "feedback-reporter");
+    await coord.getByRole("button", { name: "Experts", exact: true }).click();
+    await coord.getByRole("button", { name: /Private Name/ }).click();
+
     // Withdrawal takes effect for the reviewer.
     await coord.getByRole("button", { name: "Withdraw consent" }).click();
     await coord.getByRole("button", { name: "Yes, withdraw" }).click();
@@ -471,7 +564,7 @@ async function main() {
     // It also takes effect in answers at once.
     await askExample();
     await visitor.getByText("No verified local account is available").waitFor();
-    assert.ok(!(await visitor.content()).includes("Sample drying"));
+    assert.ok(!/(Sample|Better) drying/.test(await visitor.content()));
 
     // Expert on a phone: goes straight to their own form.
     const phone = await open({ width: 375, height: 740 });

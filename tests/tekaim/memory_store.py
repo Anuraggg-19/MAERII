@@ -13,6 +13,7 @@ class MemoryStore:
     def __init__(self):
         self.users, self.sessions, self.profiles, self.contributions = {}, {}, {}, {}
         self.media, self.events = {}, {}
+        self.feedback = {}
 
     def create_user(self, user):
         if user["username"] in self.users:
@@ -83,6 +84,7 @@ class MemoryStore:
         self.contributions = {k: v for k, v in self.contributions.items() if k not in contributions}
         self.media = {k: v for k, v in self.media.items() if k not in media_ids}
         self.events = {k: v for k, v in self.events.items() if k not in contributions}
+        self.feedback = {k: v for k, v in self.feedback.items() if v.get("contribution_id") not in contributions}
         return len(gone), media_ids
 
     def update_profile(self, profile_id, changes):
@@ -161,6 +163,59 @@ class MemoryStore:
         events = self.events.setdefault(contribution_id, [])
         events.append({**event, "number": len(events) + 1, "revision": revision})
         return self.get_contribution(contribution_id)
+
+    def create_correction(self, contribution, media, event):
+        parent = contribution["parent_id"]
+        if self.contributions[parent]["status"] not in ("verified", "on_hold") or any(
+            c.get("parent_id") == parent and c["status"] in ("draft", "submitted", "under_review")
+            for c in self.contributions.values()
+        ):
+            return False
+        self.create_contribution(contribution)
+        self.media.update({m["media_id"]: dict(m) for m in media})
+        self.events[contribution["contribution_id"]] = [{**event, "number": 1, "revision": contribution["revision"]}]
+        return True
+
+    def list_versions(self, entry_id):
+        found = [copy.deepcopy(c) for c in self.contributions.values() if entry_id in (c["contribution_id"], c.get("entry_id"))]
+        return sorted(found, key=lambda c: (c.get("version") or 1, c["created_at"]))
+
+    def promote(self, contribution_id, parent_id, revision, changes, event, parent_event):
+        parent = self.contributions[parent_id]
+        if parent["status"] not in ("verified", "on_hold"):
+            return None
+        saved = self.transition(contribution_id, ["under_review"], revision, changes, event)
+        if saved:
+            self.transition(parent_id, [parent["status"]], parent["revision"], {
+                "status": "superseded", "superseded_by": contribution_id, "updated_at": changes["updated_at"]}, parent_event)
+        return saved
+
+    def create_feedback(self, feedback, event):
+        self.feedback[feedback["feedback_id"]] = dict(feedback)
+        self.events[feedback["feedback_id"]] = [{**event, "number": 1}]
+        return dict(feedback)
+
+    def get_feedback(self, feedback_id):
+        return copy.copy(self.feedback.get(feedback_id))
+
+    def list_feedback(self, by_user_id=None):
+        return [dict(f) for f in reversed(self.feedback.values()) if by_user_id in (None, f["by_user_id"])]
+
+    def update_feedback(self, feedback_id, allowed, changes, event):
+        current = self.feedback.get(feedback_id)
+        if not current or current["status"] not in allowed:
+            return None
+        current.update(changes)
+        self.events[feedback_id].append({**event, "number": len(self.events[feedback_id]) + 1})
+        return dict(current)
+
+    def feedback_events(self, feedback_id):
+        return copy.deepcopy(self.events[feedback_id])
+
+    def list_exclusions(self, mfp_id):
+        return [dict(f) for f in self.feedback.values() if f["mfp_id"] == mfp_id and (
+            (f["status"] == "resolved" and f["outcome"] == "excluded")
+            or (f["kind"] == "privacy" and f.get("target_kind") == "published" and f["status"] in ("open", "in_review")))]
 
     def list_events(self, contribution_id):
         return copy.deepcopy(self.events.get(contribution_id, []))

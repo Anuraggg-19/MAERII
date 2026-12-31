@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { tekaimRequest } from "../../services/api";
 import { Empty, ErrorBox, Loading, Section } from "../common";
+import { Changes, ReasonForm, Versions } from "./Corrections";
 import { Field, FormError, useSubmit } from "./fields";
 import KnowledgeView, { History, STATUS, StatusBadge } from "./KnowledgeView";
 import { SampleBadge } from "./ProfileView";
@@ -41,6 +42,42 @@ function Decision({ review, reload }) {
         <FormError>{error}</FormError>
       </>
     );
+  if (["verified", "on_hold"].includes(review.status)) {
+    const held = review.status === "on_hold";
+    return (
+      <>
+        <ReasonForm
+          title={held ? "This account is on hold" : "Stop using this account"}
+          label={held ? "Why is it safe to use again?" : "Reason for the hold"}
+          hint={
+            held
+              ? "It is not used in answers. The contributor sees this."
+              : "New answers stop using it at once, until you put it back. The contributor sees this."
+          }
+          action={held ? "Put back in use" : "Put on hold"}
+          send={async (reason) => {
+            const action = held ? "release" : "hold";
+            await tekaimRequest(`reviews/${review.contribution_id}/decision`, {
+              body: { action, revision: review.revision, note: reason },
+            });
+            reload(action);
+          }}
+        />
+        <ReasonForm
+          title="Ask for a correction"
+          label="What should the contributor check?"
+          hint="Only the contributor can change their account. You review the new version."
+          action="Ask the contributor"
+          send={async (text) => {
+            await tekaimRequest(`reviews/${review.contribution_id}/request`, {
+              body: { note: text },
+            });
+            reload("request");
+          }}
+        />
+      </>
+    );
+  }
   if (review.status !== "under_review") return null;
   return (
     <Section title="Your decision">
@@ -122,6 +159,7 @@ function Review({ id, options, open, close }) {
       <div className="tk-heading">
         <h2>{review.material}</h2>
         <SampleBadge show={review.sample} />
+        <span className="tk-badge">Version {review.version}</span>
         <StatusBadge status={review.status} />
       </div>
       <Section title="Who and where">
@@ -136,6 +174,16 @@ function Review({ id, options, open, close }) {
           {consent.use_in_answers ? "allowed" : "not allowed"}.
         </p>
       </Section>
+      {review.changes && (
+        <Section title="What changed from the version before">
+          <Changes changes={review.changes} />
+        </Section>
+      )}
+      <Versions
+        versions={review.versions}
+        current={review.contribution_id}
+        open={open}
+      />
       <Section title="Automatic checks">
         {review.checks.length ? (
           <CheckList checks={review.checks} />
@@ -187,7 +235,7 @@ function Review({ id, options, open, close }) {
         <History events={review.events} />
       </Section>
       <Decision
-        key={review.status}
+        key={review.status + review.events.length}
         review={review}
         reload={(action) => (action === "return" ? close() : load())}
       />
@@ -196,15 +244,15 @@ function Review({ id, options, open, close }) {
 }
 
 const FILTERS = {
-  open: ["To review", ["submitted", "under_review"]],
+  open: ["To review", ["submitted", "under_review", "on_hold"]],
   verified: ["Verified", ["verified"]],
   rejected: ["Not approved", ["rejected"]],
 };
 
-export default function Reviews({ options }) {
+export default function Reviews({ options, first = "" }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState("");
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(first);
   const [filter, setFilter] = useState("open");
   async function load() {
     setError("");
@@ -264,6 +312,7 @@ export default function Reviews({ options }) {
                 <span className="tk-hint">
                   {r.contributor || "Unnamed contributor"} · {place(r)} ·
                   submitted {day(r.submitted_at)}
+                  {r.version > 1 && ` · Version ${r.version}`}
                 </span>
               </span>
               <SampleBadge show={r.sample} />

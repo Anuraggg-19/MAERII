@@ -283,3 +283,17 @@
 .tk-ask-note.tk-sample {
   border-left: 3px dashed var(--warm-gold);
 }
+.tk-change {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+.tk-change > div {
+  border-left: 3px solid var(--border);
+  padding-left: 0.75rem;
+}
+.tk-report {
+  align-self: flex-start;
+  margin-top: 0.5rem;
+}

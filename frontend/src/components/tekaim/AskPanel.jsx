@@ -1,11 +1,12 @@
 import React, { useState } from "react";
 import { tekaimRequest } from "../../services/api";
 import { Loading } from "../common";
+import { ReportButton } from "./Feedback";
 import { Field, FormError, useSubmit } from "./fields";
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-function Statement({ statement, source }) {
+function Statement({ statement, source, report }) {
   const expert = statement.kind === "expert";
   return (
     <li className={"tk-statement-item " + statement.kind}>
@@ -31,6 +32,19 @@ function Statement({ statement, source }) {
           </>
         )}
       </p>
+      <ReportButton
+        {...report}
+        subject={statement.label || source.title}
+        target={
+          expert
+            ? {
+                kind: "expert",
+                contribution_id: source.contribution_id,
+                label: statement.label,
+              }
+            : { kind: "published", link: source.link, title: source.title }
+        }
+      />
     </li>
   );
 }
@@ -53,7 +67,7 @@ function Gaps({ section, search }) {
   );
 }
 
-function Answer({ answer }) {
+function Answer({ answer, mfpId }) {
   const sources = Object.fromEntries(answer.sources.map((s) => [s.id, s]));
   const count = answer.expert_accounts;
   const samples = answer.sample_accounts;
@@ -82,12 +96,23 @@ function Answer({ answer }) {
                 key={x.source}
                 statement={x}
                 source={sources[x.source]}
+                report={{
+                  mfpId,
+                  topic: s.topic,
+                  chosenByAi: answer.chosen_by_ai,
+                }}
               />
             ))}
           </ul>
           {answer.asked_topics.includes(s.topic) && (
             <Gaps section={s} search={answer.published_search} />
           )}
+          <ReportButton
+            mfpId={mfpId}
+            topic={s.topic}
+            chosenByAi={answer.chosen_by_ai}
+            subject={s.title}
+          />
         </section>
       ))}
     </div>
@@ -185,7 +210,9 @@ export default function AskPanel({ material, openMaterial }) {
           )}
         </div>
       )}
-      {answer?.status === "answered" && <Answer answer={answer} />}
+      {answer?.status === "answered" && (
+        <Answer answer={answer} mfpId={material.mfp_id} />
+      )}
     </section>
   );
 }

@@ -9,6 +9,7 @@ from pathlib import Path
 from . import questions
 from .media import LIMITS, STAGES, Incoming, LocalFiles, MediaError, prepare
 from .profiles import NotFound, ProfileError, ProfileService, _now, current_consent
+from .versions import number
 
 MAX_OPEN_DRAFTS = 20
 MAX_CAPTION = 300
@@ -30,6 +31,8 @@ class ContributionService:
         view = {key: contribution[key] for key in (
             "contribution_id", "profile_id", "mfp_id", "roles", "status", "revision", "created_at", "updated_at",
         )}
+        view.update({key: contribution.get(key) for key in ("entry_id", "parent_id", "correction_reason")})
+        view.update(version=number(contribution), change_requested=bool(contribution.get("change_requested")))
         view["material"] = names.get(contribution["mfp_id"], f"Material {contribution['mfp_id']}")
         if full:
             view.update(

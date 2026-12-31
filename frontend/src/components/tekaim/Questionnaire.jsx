@@ -170,6 +170,16 @@ export default function Questionnaire({
         <h2>{contribution.material}</h2>
         <span className="tk-badge">Draft</span>
       </div>
+      {contribution.parent_id && (
+        <div className="tk-ask-note">
+          <strong>Correction, version {contribution.version}:</strong>
+          <p className="tk-answer">{contribution.correction_reason}</p>
+          <p className="tk-hint">
+            The approved version is not changed until a reviewer approves this
+            one.
+          </p>
+        </div>
+      )}
       <p className="tk-hint">
         Answer what you can and skip the rest. Answers save on their own, and
         you can come back later.

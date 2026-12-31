@@ -12,6 +12,7 @@ from . import options, questions
 from .privacy import is_personal
 from .profiles import current_consent
 from .scope import PART_WORDS
+from .versions import number
 
 MAX_PASSAGES, MAX_CHARACTERS = 60, 20_000
 
@@ -80,8 +81,17 @@ def personal_passages(contribution: dict, profile: dict) -> list[dict]:
     return [p for p in _passages(contribution) if is_personal(p["text"], profile, anonymous)]
 
 
-def expert_sources(store, mfp_id: int, topics: list[str], state: Optional[str] = None, parts=frozenset()) -> list[dict]:
+def usable_passages(contribution: dict, profile: dict) -> list[dict]:
+    """Everything in one account that may be shown, once the account itself may be used."""
+    withheld = personal_passages(contribution, profile)
+    return [p for p in _passages(contribution) if p["section"] not in contribution["restricted_sections"] and p not in withheld]
+
+
+def expert_sources(
+    store, mfp_id: int, topics: list[str], state: Optional[str] = None, parts=frozenset(), exclusions=(),
+) -> list[dict]:
     """Permitted passages, the asked topics first."""
+    excluded = {(e["contribution_id"], e["label"]) for e in exclusions if e.get("target_kind") == "expert"}
     found = []
     for contribution in store.list_submitted(mfp_id):
         profile = store.get_profile(contribution["profile_id"])
@@ -91,15 +101,14 @@ def expert_sources(store, mfp_id: int, topics: list[str], state: Optional[str] =
         if parts and part in PART_WORDS and part not in parts:
             continue
         anonymous = current_consent(profile)["attribution"] == "anonymous"
-        withheld = personal_passages(contribution, profile)
-        for passage in _passages(contribution):
-            if passage["section"] in contribution["restricted_sections"] or passage in withheld:
+        for passage in usable_passages(contribution, profile):
+            if (contribution["contribution_id"], passage["label"]) in excluded:
                 continue
             found.append({
                 "kind": "expert", "topic": passage["topic"], "label": passage["label"], "text": passage["text"],
                 "credit": credit(contribution, profile), "plant_part": part,
                 "state": None if anonymous else contribution["state"],
-                "contribution_id": contribution["contribution_id"], "revision": contribution["revision"],
+                "contribution_id": contribution["contribution_id"], "version": number(contribution),
                 "sample": bool(profile.get("sample")),
             })
     found.sort(key=lambda item: item["topic"] not in topics)

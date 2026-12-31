@@ -58,6 +58,14 @@ Run this on the computer that has your `.env` and `data/` folder. It only reads,
 python scripts/check_live.py
 ```
 
+## Corrections and feedback
+
+- **Versions.** Submitted knowledge is never edited. `reviews.correct` opens a linked draft (`parent_id`, `entry_id`, `version`) with its own copies of the files. The approved version stays in use until a reviewer verifies the new one; `store.promote` then makes one current and the other `superseded` in a single transaction. The reviewer sees every difference (`versions.py`). Records from before this feature are version 1 and need no migration.
+- **Kept evidence.** Every submission stores exactly what was submitted and the consent it was made under, even if it is returned and rewritten.
+- **On hold.** A reviewer can stop the use of a verified account at once and release it later. Only the contributor's side can change what it says.
+- **Feedback** (`feedback.py`). Logged-in experts, coordinators and reviewers can report a statement or a gap in an answer. A report publishes and changes nothing, except that a privacy report immediately puts the account on hold, or blocks the web page for that material, until a reviewer has checked it. Releasing the account is a separate step from closing the report.
+- A reviewer can stop one statement being used for one topic, ask the contributor for a correction, hold the account, or record that new knowledge is needed. The reporter sees the outcome.
+
 ## How answers work
 
 1. `scope.py` works out the material, plant part, topic and state from the question, using the catalogue and no AI. Unrelated or unclear questions, and questions about another part or material, stop here: nothing is searched, sent or counted.
