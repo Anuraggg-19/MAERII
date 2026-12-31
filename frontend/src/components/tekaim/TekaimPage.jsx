@@ -261,6 +261,9 @@ export default function TekaimPage({ offlineAllowed }) {
         loggedIn || (await tekaimRequest("me", { timeout: 15000 })).user;
       setOptions(await tekaimRequest("options"));
       setNotice("");
+      // A reviewer may arrive from a statement: #experts/<account>.
+      const [, linked] = window.location.hash.split("/");
+      if (linked && current.role === "reviewer") setAccount(linked);
       setTab(vault.isUnlocked() ? "offline" : home(current));
       setUser(current);
       setOffline(false);

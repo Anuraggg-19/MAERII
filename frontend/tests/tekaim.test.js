@@ -8,6 +8,8 @@ import {
   fileProblem,
   formatSize,
   isAnswered,
+  localFor,
+  monthName,
   profilePayload,
   profileProblem,
   profileToForm,
@@ -116,4 +118,19 @@ test("file sizes are readable", () => {
   assert.equal(formatSize(5 * 1024 * 1024), "5 MB");
   assert.equal(formatSize(2048), "2 KB");
   assert.equal(formatSize(3), "1 KB");
+});
+
+test("a local method is shown only with the same product", () => {
+  const items = [
+    { product: "Mahua laddus" },
+    { product: "Mahua" },
+    { product: "Seed oil" },
+    { text: "Dry in shade" },
+  ];
+  const find = (name) =>
+    localFor(name, items, "Mahua Flowers (dried)").map((i) => i.product);
+  assert.deepEqual(find("Mahua Flower Laddu"), ["Mahua laddus"]);
+  assert.deepEqual(find("Mahua Flower Jam"), []);
+  assert.deepEqual(find("Mahua Oil"), []);
+  assert.equal(monthName("2026-05"), "May 2026");
 });

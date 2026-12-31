@@ -29,6 +29,8 @@ SAMPLES = [
             "flower_collection_time": "Early morning, before the sun gets hot",
             "drying": "Spread in one thin layer on a clean mat in the sun for 4 days, and turn twice a day",
             "flower_dry_test": "They turn reddish brown and no longer stick together",
+            "prices": [{"sold": "Dried flowers", "amount": 41, "basis": "per kg", "place": "Weekly village market", "period": "May"}],
+            "buyers": "Small traders who visit the weekly market",
             "inherited": f"{PRIVATE_MARK}: a family practice that must stay private",
         },
     },
@@ -38,6 +40,8 @@ SAMPLES = [
         "answers": {
             "techniques": [{"method": "Tie a cloth net under the tree and empty it each morning", "tools": "Cloth net"}],
             "drying": "Dry on a raised bamboo tray under a roof for 6 days, because rain and dust spoil them",
+            "products": [{"name": "Mahua laddu", "batch": "1 kg of dried flowers", "method": "Roast, pound with sesame, and roll by hand"}],
+            "prices": [{"sold": "Dried flowers", "amount": 4400, "basis": "per quintal", "place": "Town trader", "period": "June"}],
         },
     },
     {   # Verified, but only for the MAERII team.

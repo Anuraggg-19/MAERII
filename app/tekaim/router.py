@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from .accounts import AccountError, AccountService, LoginFailed
 from .ask import AskService, LimitReached
 from .config import Settings
+from .engines import local_evidence
 from .feedback import FeedbackService
 from .contributions import Conflict
 from .media import EXTENSIONS, Incoming, LocalFiles
@@ -584,3 +585,16 @@ def get_ask(service: AccountService = Depends(get_service)) -> AskService:
 def ask(body: Question, response: Response, service: AskService = Depends(get_ask)):
     response.headers["Cache-Control"] = "no-store"
     return service.ask(body.mfp_id, body.question)
+
+
+# ── Local knowledge in Overview, What to Make and Market Prices (open to everyone) ──
+
+@router.get("/evidence/{mfp_id}")
+def evidence_for_page(
+    mfp_id: int, view: Literal["overview", "making", "market"], request: Request, response: Response,
+    service: AccountService = Depends(get_service),
+):
+    response.headers["Cache-Control"] = "no-store"
+    user = service.current_user(request.cookies.get(COOKIE))
+    # Reviewers get a link from each observation to the full account behind it.
+    return {**local_evidence(service.store, mfp_id, view), "can_open": bool(user and user["role"] == "reviewer")}

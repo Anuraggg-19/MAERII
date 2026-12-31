@@ -13,7 +13,7 @@ PERSON = {"name": "Phoolmati Oraon", "contact": "98765 43210", "village": "Kesar
     "mail a.b@example.org", "mail person at example dot org", "see www.example.org", "find @sample_person",
     "Phoolmati dries them", "phool-mati dries them", "P h o o l m a t i dries them", "ORAON family method",
     "sold in Kesarpur", "sold in kesar pur", "at Lal-Tikri market", "Ask Shri Ramu", "Dr. Example says so",
-    "in Sampletola village", "in the village of Exampur",
+    "in Sampletola village", "Weekly market in Sampletola village", "in the village of Exampur",
 ])
 def test_personal_details_are_found(text):
     assert is_personal(text, PERSON, anonymous=False)
@@ -21,7 +21,7 @@ def test_personal_details_are_found(text):
 
 @pytest.mark.parametrize("text", [
     "Dry for 4 days, turn twice a day", "₹1,00,000 for 1200 kg in 2025", "Collect from 4 to 7 am, March and April",
-    "Rs 80 per kg, 300 for 500 g", "Our village dries them. The village shares a yard", "In village yards, on a mat",
+    "Rs 80 per kg, 300 for 500 g", "Our village dries them. The village shares a yard", "In village yards, on a mat", "Weekly village market", "Local village traders",
     "फूल को 4 दिन धूप में सुखाते हैं", "Sold in Sundarpada", "Do not use a metal pan",
 ])
 def test_ordinary_answers_are_kept(text):

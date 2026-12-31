@@ -7,6 +7,7 @@ import Products from "./components/Products";
 import Market from "./components/Market";
 import BusinessPlan from "./components/BusinessPlan";
 import AskPanel from "./components/tekaim/AskPanel";
+import LocalKnowledge from "./components/tekaim/LocalKnowledge";
 import TekaimPage from "./components/tekaim/TekaimPage";
 import { tekaimRequest } from "./services/api";
 import * as vault from "./services/vault";
@@ -27,8 +28,8 @@ function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [tekaimEnabled, setTekaimEnabled] = useState(false);
   const [offlineAllowed, setOfflineAllowed] = useState(false);
-  const [experts, setExperts] = useState(
-    () => window.location.hash === "#experts",
+  const [experts, setExperts] = useState(() =>
+    window.location.hash.startsWith("#experts"),
   );
   const main = useRef(null);
   useEffect(() => {
@@ -45,7 +46,8 @@ function Layout() {
           if (!error.status && (await vault.info().catch(() => null)))
             setTekaimEnabled(true);
         });
-    const update = () => setExperts(window.location.hash === "#experts");
+    const update = () =>
+      setExperts(window.location.hash.startsWith("#experts"));
     window.addEventListener("hashchange", update);
     load();
     // A page opened without internet learns the settings once it is back.
@@ -72,6 +74,12 @@ function Layout() {
     );
   }
   const detail = w.current.material?.data;
+  const local = (view, section = view) => ({
+    view,
+    enabled: tekaimEnabled,
+    active: w.section === section,
+    material: detail.material,
+  });
   return (
     <div className="react-app">
       <a className="skip-link" href="#main-content">
@@ -156,6 +164,7 @@ function Layout() {
                           openMaterial={w.selectMaterial}
                         />
                       )}
+                      <LocalKnowledge {...local("overview")} />
                       <Overview data={detail} />
                     </section>
                     <section
@@ -166,7 +175,9 @@ function Layout() {
                       hidden={w.section !== "categories"}
                       aria-label="What to Make"
                     >
-                      <Products />
+                      <LocalKnowledge {...local("making", "categories")}>
+                        {(items) => <Products local={items} />}
+                      </LocalKnowledge>
                     </section>
                     <section
                       className={
@@ -175,6 +186,7 @@ function Layout() {
                       hidden={w.section !== "market"}
                       aria-label="Market Prices"
                     >
+                      <LocalKnowledge {...local("market")} />
                       <Market />
                     </section>
                     <section

@@ -65,14 +65,14 @@ def _passages(contribution: dict) -> Iterator[dict]:
             value = answers.get(question["id"])
             if value is None or question["id"] == "plant_part":
                 continue
-            passage = {"section": section["id"], "topic": QUESTION_TOPICS.get(question["id"], SECTION_TOPICS[section["id"]])}
+            passage = {"section": section["id"], "question": question["id"], "row": None, "topic": QUESTION_TOPICS.get(question["id"], SECTION_TOPICS[section["id"]])}
             if question["kind"] != "group":
                 yield {**passage, "label": question["label"], "text": _plain(question, value)}
                 continue
             for row in value:
                 fields = [(i, f) for i, f in enumerate(question["fields"]) if f["id"] in row]
                 parts = [("" if i == 0 else f["label"] + ": ") + _plain(f, row[f["id"]]) for i, f in fields]
-                yield {**passage, "label": question["item"], "text": "; ".join(parts)}
+                yield {**passage, "label": question["item"], "text": "; ".join(parts), "row": row}
 
 
 def personal_passages(contribution: dict, profile: dict) -> list[dict]:
@@ -102,8 +102,9 @@ def usable_passages(contribution: dict, profile: dict) -> list[dict]:
 
 def expert_sources(
     store, mfp_id: int, topics: list[str], state: Optional[str] = None, parts=frozenset(), exclusions=(),
+    limited: bool = True,
 ) -> list[dict]:
-    """Permitted passages, the asked topics first."""
+    """Permitted passages, the asked topics first. `limited` keeps the text sent to the AI service short."""
     excluded = {(e["contribution_id"], e["label"]) for e in exclusions if e.get("target_kind") == "expert"}
     found, submitted = [], store.list_submitted(mfp_id)
     linked = _linked(store, mfp_id, submitted)
@@ -125,12 +126,13 @@ def expert_sources(
                 "contribution_id": contribution["contribution_id"], "version": number(contribution),
                 "account": linked[contribution["contribution_id"]],
                 "sample": bool(profile.get("sample")),
+                "question": passage["question"], "row": passage["row"], "recorded": contribution["created_at"][:7],
             })
     found.sort(key=lambda item: item["topic"] not in topics)
     kept, size = [], 0
-    for item in found[:MAX_PASSAGES]:
+    for item in found[:MAX_PASSAGES] if limited else found:
         size += len(item["text"])
-        if size > MAX_CHARACTERS:
+        if limited and size > MAX_CHARACTERS:
             break
         kept.append({"id": f"E{len(kept) + 1}", **item})
     return kept

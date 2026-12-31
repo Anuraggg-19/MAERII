@@ -27,6 +27,21 @@ materials = [{"mfp_id": i, "name": name, "category": "Forest Produce", "msp": 30
 server.list_materials = lambda: materials
 server.get_material_detail = lambda i: {"material": next(m for m in materials if m["mfp_id"] == i), "graph": {}}
 
+# What the two existing engines saved long ago. The local knowledge must appear next to it.
+server.get_product_categories = lambda i, refresh=False: {
+    "status": "complete", "mfp_id": i, "cached": True, "elapsed_seconds": 0, "product_categories": [
+        {"category_name": "Food", "products": [
+            {"name": name, "difficulty": "Easy", "market_potential": "medium", "required_skills": ["Cooking"],
+             "manufacturing_process": ["Clean", "Mix", "Pack"]} for name in ("Mahua Flower Laddu", "Mahua Jam")
+        ]},
+    ],
+}
+server.analyze_market_realtime = lambda i: {
+    "status": "complete", "mfp_id": i, "products_found": 1, "products_matched": 1, "market_summary": {"demand_score": 0.42},
+    **dict.fromkeys(("top_products", "all_products"), [
+        {"title": "Mahua sweets 500 g", "price": 300, "product_type": "derived", "is_matched": True},
+    ]),
+}
 
 
 def fake_choose(prompt):

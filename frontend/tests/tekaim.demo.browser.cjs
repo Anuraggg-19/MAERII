@@ -97,7 +97,7 @@ async function main() {
     // Before: two different drying methods, and storage known only from published sources.
     const visitor = await open();
     await ask(visitor);
-    await visitor.getByText("includes 2 made-up sample accounts").waitFor();
+    await visitor.getByText("This answer includes 2 made-up").waitFor();
     await card(visitor, "Drying").getByText("for 4 days").first().waitFor();
     await card(visitor, "Drying").getByText("for 6 days").first().waitFor();
     const storing = card(visitor, "Storing and preserving");
@@ -108,8 +108,60 @@ async function main() {
       0,
     );
     assert.ok(!(await visitor.content()).includes("PRIVATE SAMPLE"));
-    await visitor.getByText("Drying", { exact: true }).scrollIntoViewIfNeeded();
+    await card(visitor, "Drying").scrollIntoViewIfNeeded();
     await check(visitor, "demo-before", ".tk-ask");
+
+    // The same knowledge reaches both engines without a question being asked.
+    const section = (page, name) => page.getByRole("region", { name });
+    const tab = (page, name) =>
+      page
+        .getByRole("navigation", { name: "Material sections" })
+        .getByRole("button", { name })
+        .click();
+    const overview = section(visitor, "Overview").locator(".tk-local");
+    await overview.getByText("for 4 days").waitFor();
+    await overview.getByText("for 6 days").waitFor();
+    await overview.getByText(/yet about:.*Storing and preserving/).waitFor();
+    await tab(visitor, /What to Make/);
+    const making = section(visitor, "What to Make");
+    await making.getByText("for 4 days").waitFor();
+    await making.getByRole("button", { name: /Show Me What/ }).click();
+    await making.getByRole("button", { name: /Food/ }).click();
+    const recipe = (name) =>
+      making.locator("article").filter({
+        has: visitor.getByRole("heading", { name, exact: true }),
+      });
+    await recipe("Mahua Flower Laddu").getByText("pound with sesame").waitFor();
+    assert.equal(
+      await recipe("Mahua Jam").getByText("local contributor").count(),
+      0,
+    );
+    await check(visitor, "engine-making", ".tk-local, .tk-statement-item");
+    await tab(visitor, /Market Prices/);
+    const market = section(visitor, "Market Prices");
+    await market.getByText("Dried flowers: ₹41").waitFor();
+    await market.getByText("That is ₹44 per kg.").waitFor();
+    await market
+      .getByText(/prices for dried flowers are not compared/)
+      .waitFor();
+    await market
+      .getByRole("button", { name: /Fetch Live Market Data/ })
+      .click();
+    await market.getByText("42.0%").waitFor();
+    await market.getByText("Mahua sweets 500 g").waitFor();
+    assert.equal(
+      await market.locator(".tk-local").getByText("Mahua sweets").count(),
+      0,
+    );
+    await check(visitor, "engine-market", ".tk-local, .tk-statement-item");
+    await visitor.setViewportSize({ width: 375, height: 740 });
+    await check(
+      visitor,
+      "engine-market-phone",
+      ".tk-local, .tk-statement-item",
+    );
+    await visitor.setViewportSize({ width: 1280, height: 900 });
+    assert.ok(!(await visitor.content()).includes("PRIVATE SAMPLE"));
 
     // A reviewer verifies the waiting account.
     const reviewer = await open();
@@ -162,6 +214,20 @@ async function main() {
     // After: the storage gap is filled.
     await ask(visitor);
     await storing.getByText("Keep in a closed tin").first().waitFor();
+    await overview.getByText("Keep in a closed tin").waitFor();
+    // A reviewer can trace a statement to its account; a visitor gets no link.
+    assert.equal(await visitor.getByText("Open the full account").count(), 0);
+    await reviewer.goto(url);
+    await reviewer
+      .getByRole("button", { name: /Mahua Flowers/ })
+      .first()
+      .click();
+    await section(reviewer, "Overview")
+      .locator("li")
+      .filter({ hasText: "Keep in a closed tin" })
+      .getByText("Open the full account")
+      .click();
+    await reviewer.getByText("Madhya Pradesh").first().waitFor();
     await storing.scrollIntoViewIfNeeded();
     await check(visitor, "demo-after", ".tk-ask");
 
@@ -170,9 +236,34 @@ async function main() {
     await login(coord, "coord");
     await coord.getByRole("button", { name: /Sample person 1/ }).click();
     await coord.getByText("Made-up sample").waitFor();
+    // The visitor already has both engines open, with their results loaded.
+    await tab(visitor, /Market Prices/);
+    await market.getByText("Dried flowers: ₹41").waitFor();
     await coord.getByRole("button", { name: "Withdraw consent" }).click();
     await coord.getByRole("button", { name: /Yes/ }).click();
     await coord.getByText("Consent withdrawn").first().waitFor();
+    await tab(visitor, /What to Make/);
+    await making.getByText("for 6 days").waitFor();
+    await making.getByText("for 4 days").waitFor({ state: "detached" });
+    await tab(visitor, /Market Prices/);
+    await market.getByText("That is ₹44 per kg.").waitFor();
+    await market.getByText("Dried flowers: ₹41").waitFor({ state: "detached" });
+    assert.equal(await market.getByText(/are not compared/).count(), 0);
+    // Nothing is carried over to the seeds of the same tree.
+    await visitor
+      .getByRole("button", { name: /Mahua seed/ })
+      .first()
+      .click();
+    await tab(visitor, /Market Prices/);
+    await market.getByText("No verified local account covers this").waitFor();
+    assert.equal(await visitor.getByText("Dried flowers").count(), 0);
+    // A failure is not mistaken for "nothing known".
+    await visitor.route("**/api/tekaim/evidence/**", (r) => r.abort());
+    await tab(visitor, /Overview/);
+    await overview.getByText("could not be loaded just now").waitFor();
+    await visitor.unroute("**/api/tekaim/evidence/**");
+    await overview.getByRole("button", { name: "Try again" }).click();
+    await overview.getByText("No verified local account covers this").waitFor();
     await ask(visitor);
     assert.equal(await visitor.getByText("for 4 days").count(), 0);
     await visitor.setViewportSize({ width: 375, height: 740 });

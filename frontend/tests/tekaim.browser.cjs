@@ -488,6 +488,7 @@ async function main() {
 
     // Reporting needs a login; a privacy report stops the use until it is checked.
     await visitor
+      .locator(".tk-ask")
       .getByRole("button", { name: /Report this statement: How do you dry/ })
       .click();
     await visitor.getByRole("link", { name: /log in to Expert/ }).waitFor();
@@ -502,6 +503,7 @@ async function main() {
       .getByRole("button", { name: /traditional methods used/ })
       .click();
     await reporter
+      .locator(".tk-ask")
       .getByRole("button", { name: /Report this statement: How do you dry/ })
       .click();
     await reporter.getByLabel("It reveals something private").check();

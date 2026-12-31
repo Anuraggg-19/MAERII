@@ -17,7 +17,7 @@ _CONTACT = [
 ]
 _OTHERS = [
     re.compile(r"\b(?:Shri|Shree|Smt|Mr|Mrs|Ms|Dr|Kumari)\b\.?\s*[A-Z]"),
-    re.compile(r"\b(?!(?:The|Our|My|This|That|Every|Each|Any|Some|One|In|A|Their|Your|Nearby|Next)\b)[A-Z]\w+\s+(?:village|gaon|hamlet|tola)\b"),
+    re.compile(r"\b(?!(?:The|Our|My|This|That|Every|Each|Any|Some|One|In|A|Their|Your|Nearby|Next|Weekly|Local|Same|Other|Another|Neighbouring|Neighboring)\b)[A-Z]\w+\s+(?:village|gaon|hamlet|tola)\b"),
     re.compile(r"\b[Vv]illage\s+(?:of\s+)?[A-Z]\w+"),
 ]
 _LETTER = r"\w\u0900-\u0dff"  # \w alone misses Indian vowel signs

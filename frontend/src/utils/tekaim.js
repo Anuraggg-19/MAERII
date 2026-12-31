@@ -115,3 +115,27 @@ export function fileProblem(file, media, limits) {
     return `The limit is ${max_count} ${label}. Delete one first.`;
   return "";
 }
+
+export const monthName = (month) =>
+  new Date(month + "-01T00:00:00Z").toLocaleDateString("en-IN", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+const nameWords = (text) =>
+  (text || "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean)
+    .map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
+// Local accounts of the same product. The material's own name does not count, so
+// "Mahua pickle" fits "Mahua Flower Pickle" but not "Mahua Flower Laddu".
+export function localFor(product, items, material) {
+  const own = new Set(nameWords(material));
+  const words = new Set(nameWords(product));
+  return items.filter((item) => {
+    const said = nameWords(item.product).filter((w) => !own.has(w));
+    return said.length > 0 && said.every((w) => words.has(w));
+  });
+}

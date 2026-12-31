@@ -150,6 +150,11 @@ class Practice:
         return word.rstrip("e")
 
 
+def stems(text: str) -> set[str]:
+    """The words of a name in a form that ignores endings: "Flowers" and "flower"."""
+    return {Practice._stem(word) for word in words(text)}
+
+
 # ── Comparing ───────────────────────────────────────────────────────────────
 
 LABELS = {q["id"]: (section["id"], q["label"]) for section in SECTIONS for q in section["questions"]}
@@ -254,8 +259,8 @@ def _money(question: str, subject: str, here: list[dict], there: list[dict], pla
     found = []
     for a in here:
         for b in there:
-            name = {Practice._stem(w) for w in words(a.get(subject) or "")}
-            if not name or name != {Practice._stem(w) for w in words(b.get(subject) or "")} or name == {"other"}:
+            name = stems(a.get(subject) or "")
+            if not name or name != stems(b.get(subject) or "") or name == {"other"}:
                 continue
             low, high = sorted((a.get("amount") or 0, b.get("amount") or 0))
             if not low or not a.get("basis") or not b.get("basis"):
@@ -312,8 +317,8 @@ def _products(here: list[dict], there: list[dict]) -> list[dict]:
     found = []
     for a in here:
         for b in there:
-            name = {Practice._stem(w) for w in words(a.get("name") or "")}
-            if not name or name != {Practice._stem(w) for w in words(b.get("name") or "")}:
+            name = stems(a.get("name") or "")
+            if not name or name != stems(b.get("name") or ""):
                 continue
             label = f"Product: {a['name']}"
             batches = [_measures(_tidy(row.get("batch") or ""), AMOUNT_UNITS) for row in (a, b)]

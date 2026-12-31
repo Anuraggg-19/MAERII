@@ -87,6 +87,12 @@ Use three browser windows that do not share a login, for example Chrome, a priva
 
 One more verified sample is marked "Only the MAERII team". It never appears in answers, which shows that **verified does not mean public**.
 
+To show both engines, open **Mahua Flowers (dried)** and do not ask anything:
+
+- **Overview** and **What to Make** show both drying methods, and the storage method once it is verified. In What to Make, if MAERII suggests a laddu, that product's card also shows the local method.
+- **Market Prices** shows two local prices, ₹41 per kg and ₹44 per kg (given as ₹4,400 per quintal). MAERII does not compare them, because the market and season differ. Online prices and the demand score stay as they were.
+- After **Withdraw consent** in step 5, open these pages again: that account is gone, and MAERII's own results have not changed. **Mahua seed** shows none of it.
+
 To reset between demonstrations, remove the samples and add them again.
 
 To show a comparison: as `rev`, open the verified account from Jharkhand. MAERII points out that it dries for 6 days under a roof while another dries for 4 days in the sun, and that both may be right. Use **Record a decision**.
@@ -107,8 +113,8 @@ python scripts/tekaim_demo.py remove
 
 ## What the pilot does not do yet
 
-- Offline use, and languages other than English in the forms.
-- Expert knowledge inside What to Make, Market Prices, Business Plan or the assistant.
+- Languages other than English in the forms. Offline use is built, but switched off until the mentors approve its rules.
+- Expert knowledge inside Business Plan or the assistant.
 - Recognising the same knowledge in every wording or language: the reviewer gets hints from a list of common words only.
 - Reading full published papers: published statements come from short search excerpts.
 - Uploaded files stay on the computer that runs MAERII.
@@ -118,4 +124,6 @@ python scripts/tekaim_demo.py remove
 1. Approve the consent wording in `app/tekaim/options.py`, which names Google Gemini.
 2. Approve the questions in `app/tekaim/questions.py`.
 3. Should withdrawing delete a person's record completely? Today it is hidden and no longer used, but kept.
-4. Who will be the reviewers, and who is the first real contributor?
+4. Contributors who chose "Anyone who uses MAERII" but did not allow AI answers: may their words be shown on the material pages? No AI is involved there, but today they are left out.
+5. Approve the rules for offline interviews in `app/tekaim/README.md`.
+6. Who will be the reviewers, and who is the first real contributor?

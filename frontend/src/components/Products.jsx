@@ -2,8 +2,10 @@ import React, { useState } from "react";
 import { useWorkspace } from "../contexts/Workspace";
 import { normalizeDifficulty } from "../utils/workflow";
 import { Loading, ErrorBox, Empty, EvidenceStamp, Tags } from "./common";
+import { LocalMethods } from "./tekaim/LocalKnowledge";
 
-export default function Products() {
+// `local` holds verified local accounts; it is empty when the module is off.
+export default function Products({ local = [] }) {
   const w = useWorkspace();
   const [filter, setFilter] = useState("all");
   const [expanded, setExpanded] = useState({});
@@ -168,6 +170,11 @@ export default function Products() {
                             </li>
                           ))}
                         </ol>
+                        <LocalMethods
+                          product={p.name}
+                          items={local}
+                          material={w.current.material?.data.material.name}
+                        />
                         <h4 className="process-section-title">
                           🛠 Skills & Tools Needed
                         </h4>

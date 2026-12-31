@@ -91,6 +91,15 @@ Known limits:
 - Names of people other than the contributor are found only with a title such as "Shri", so reviewers must still check.
 - At most 60 passages per material are considered (`MAX_PASSAGES`), found by topic rather than by meaning.
 
+## Local knowledge in Overview, What to Make and Market Prices
+
+`app/tekaim/engines.py` adds verified accounts to these pages. It uses the same permission rules as **Ask** and reads them every time a page is opened.
+
+- MAERII's own results, new or saved, are never changed, and nothing is generated again. A withdrawn, corrected or paused account disappears from every page at once.
+- No AI or search service is used, so this costs nothing.
+- Local prices, costs, the government support price and online prices stay separate. Two local prices are compared only when the product, unit, state, market, season and recording year are all stated and the same. The demand score does not change.
+- Business Plan and the assistant do not use local knowledge.
+
 ## Offline interviews (switched off)
 
 Coordinators and experts can record interviews without internet and send them later. **Keep this off until the mentors approve the rules below.** To try it, add this to `.env` and restart the server:

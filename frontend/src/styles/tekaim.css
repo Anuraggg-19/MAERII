@@ -250,10 +250,12 @@
   border-left: 3px solid var(--accent);
   background: var(--accent-bg);
 }
-.tk-ask h4 {
+.tk-ask h4,
+.tk-local h4 {
   margin-bottom: 8px;
 }
-.tk-ask a {
+.tk-ask a,
+.tk-local a {
   color: inherit;
 }
 .tk-statement-item {
@@ -296,4 +298,13 @@
 .tk-report {
   align-self: flex-start;
   margin-top: 0.5rem;
+}
+.tk-local {
+  margin-bottom: 20px;
+}
+.tk-local h3 {
+  margin-bottom: 8px;
+}
+.tk-local .tk-statement-item + .tk-statement-item {
+  margin-top: 10px;
 }
