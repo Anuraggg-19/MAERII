@@ -241,6 +241,15 @@ def serve_index():
     )
 
 
+@app.get("/sw.js", include_in_schema=False)
+def serve_offline_worker():
+    """Opens the website without internet on devices that were prepared for it. Must be served from the root."""
+    worker = REACT_DIR / "sw.js"
+    if not worker.is_file():
+        return Response(status_code=404)
+    return FileResponse(worker, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/legacy", include_in_schema=False)
 def serve_legacy_index():
     """Rollback view; business API contracts are shared with the React frontend."""

@@ -68,6 +68,8 @@ class MemoryStore:
         owner = profile.get("owner_user_id")
         if owner and any(p.get("owner_user_id") == owner for p in self.profiles.values()):
             raise DuplicateProfile()
+        if profile["profile_id"] in self.profiles:
+            raise DuplicateProfile()
         self.profiles[profile["profile_id"]] = {**profile, "consents": [dict(consent)]}
         return self.get_profile(profile["profile_id"])
 

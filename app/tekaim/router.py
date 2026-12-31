@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Literal, Optional
 from urllib.parse import unquote, urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.routing import APIRoute
@@ -20,6 +20,7 @@ from .feedback import FeedbackService
 from .contributions import Conflict
 from .media import EXTENSIONS, Incoming, LocalFiles
 from .options import as_dict
+from .questions import QUESTIONNAIRE_VERSION, template
 from .profiles import NotFound, ProfileService
 from .reviews import ReviewService
 from .store import Neo4jStore
@@ -90,7 +91,7 @@ status_router = APIRouter(prefix="/api/tekaim", tags=["tekaim"])
 @status_router.get("/status")
 def status(service: AccountService = Depends(get_service)):
     """Lets the website hide the module while it is off. Needs no login or database."""
-    return {"enabled": service.settings.enabled}
+    return {"enabled": service.settings.enabled, "offline": service.settings.enabled and service.settings.offline}
 
 
 router = APIRouter(
@@ -226,19 +227,25 @@ class ConsentBody(BaseModel):
     use_in_answers: bool = False
     method: Optional[str] = Field(default=None, max_length=40)
     explained_in: str = Field(max_length=100)
+    given_at: Optional[str] = Field(default=None, max_length=40)
 
 
 class NewProfile(BaseModel):
     profile: ProfileBody
     consent: ConsentBody
+    profile_id: Optional[str] = Field(default=None, max_length=36)
 
 
 manager = require_role("expert", "coordinator")
 
 
+def _options() -> dict:
+    return {**as_dict(), "questionnaire_version": QUESTIONNAIRE_VERSION}
+
+
 @router.get("/options")
 def form_options(_: dict = Depends(current_user)):
-    return as_dict()
+    return _options()
 
 
 @router.get("/profiles")
@@ -250,7 +257,7 @@ def list_profiles(user: dict = Depends(current_user), profiles: ProfileService =
 def create_profile(
     body: NewProfile, user: dict = Depends(manager), profiles: ProfileService = Depends(get_profiles),
 ):
-    return {"profile": profiles.create(user, body.profile.model_dump(), body.consent.model_dump())}
+    return {"profile": profiles.create(user, body.profile.model_dump(), body.consent.model_dump(), profile_id=body.profile_id)}
 
 
 @router.get("/profiles/{profile_id}")
@@ -281,18 +288,39 @@ def withdraw_consent(
     return {"profile": profiles.withdraw(user, profile_id)}
 
 
+@router.get("/offline/kit")
+def offline_kit(
+    response: Response, user: dict = Depends(manager), service: AccountService = Depends(get_service),
+    profiles: ProfileService = Depends(get_profiles),
+):
+    """What a device needs to record an interview without internet. No answers, contacts, places or other people's records."""
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "user": {key: user[key] for key in ("user_id", "username", "display_name", "role")},
+        "options": _options(), "questionnaire": template(),
+        "materials": [{"mfp_id": i, "name": name} for i, name in service.store.all_material_names().items()],
+        "profiles": [
+            {**{key: p[key] for key in ("profile_id", "name", "mfp_ids", "materials", "contributor_types")},
+             "consent": {"status": "given"}}
+            for p in profiles.list(user) if p["consent"]["status"] == "given"
+        ],
+    }
+
+
 # ── Contributions ───────────────────────────────────────────────────────────
 
 class NewContribution(BaseModel):
     profile_id: str = Field(max_length=100)
     mfp_id: int
     roles: list[str] = Field(max_length=10)
+    contribution_id: Optional[str] = Field(default=None, max_length=36)
 
 
 class DraftBody(BaseModel):
     revision: int
     answers: dict = Field(max_length=100)
     restricted_sections: list[str] = Field(default_factory=list, max_length=20)
+    operation_id: Optional[str] = Field(default=None, max_length=36)
 
 
 def get_reviews(service: AccountService = Depends(get_service)) -> ReviewService:
@@ -303,7 +331,7 @@ def get_reviews(service: AccountService = Depends(get_service)) -> ReviewService
 def create_contribution(
     body: NewContribution, user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
 ):
-    return {"contribution": service.create(user, body.profile_id, body.mfp_id, body.roles)}
+    return {"contribution": service.create(user, body.profile_id, body.mfp_id, body.roles, body.contribution_id)}
 
 
 @router.get("/profiles/{profile_id}/contributions")
@@ -325,7 +353,9 @@ def save_contribution(
     contribution_id: str, body: DraftBody,
     user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
 ):
-    return {"contribution": service.save(user, contribution_id, body.revision, body.answers, body.restricted_sections)}
+    return {"contribution": service.save(
+        user, contribution_id, body.revision, body.answers, body.restricted_sections, body.operation_id,
+    )}
 
 
 @router.delete("/contributions/{contribution_id}")
@@ -345,6 +375,7 @@ class MediaChange(BaseModel):
 @router.post("/contributions/{contribution_id}/media", status_code=201)
 async def upload_media(
     contribution_id: str, request: Request, stage: str, private: bool = False, people_agreed: bool = False,
+    upload_id: Optional[str] = Query(default=None, max_length=36),
     user: dict = Depends(manager), service: ReviewService = Depends(get_reviews),
 ):
     """The body is the file itself. The caption is a header so it stays out of server access logs."""
@@ -357,7 +388,7 @@ async def upload_media(
             async for chunk in request.stream():
                 incoming.write(chunk)
         media = await run_in_threadpool(
-            service.add_media, user, contribution_id, temporary, incoming, stage, caption, private
+            service.add_media, user, contribution_id, temporary, incoming, stage, caption, private, upload_id
         )
     finally:
         temporary.unlink(missing_ok=True)

@@ -98,8 +98,8 @@ function ConsentFields({ value, onChange, options, role }) {
   );
 }
 
-function ProfileFields({ value, onChange, options, attribution }) {
-  const { materials } = useWorkspace();
+function ProfileFields({ value, onChange, options, attribution, materials }) {
+  const workspace = useWorkspace();
   const set = (key) => (next) => onChange({ ...value, [key]: next });
   const text = (key) => ({
     value: value[key],
@@ -172,7 +172,7 @@ function ProfileFields({ value, onChange, options, attribution }) {
       <section className="section-card tk-card">
         <h3>Knowledge</h3>
         <MaterialPicker
-          materials={materials}
+          materials={materials || workspace.materials}
           value={value.mfp_ids}
           onChange={set("mfp_ids")}
         />
@@ -196,7 +196,18 @@ function Actions({ busy, label, cancel }) {
   );
 }
 
-export function RegisterForm({ role, options, done, cancel }) {
+const createProfile = async (body) =>
+  (await tekaimRequest("profiles", { body })).profile;
+
+// `create` and `materials` are given when registering without internet.
+export function RegisterForm({
+  role,
+  options,
+  done,
+  cancel,
+  create = createProfile,
+  materials,
+}) {
   const [consent, setConsent] = useState(emptyConsent);
   const [profile, setProfile] = useState(emptyProfile);
   const { busy, error, setError, submit } = useSubmit();
@@ -207,13 +218,12 @@ export function RegisterForm({ role, options, done, cancel }) {
       profileProblem(profile, consent.attribution);
     if (problem) return setError(problem);
     submit(async () => {
-      const result = await tekaimRequest("profiles", {
-        body: {
+      done(
+        await create({
           profile: profilePayload(profile),
           consent: consentPayload(consent, role, options.consent.version),
-        },
-      });
-      done(result.profile);
+        }),
+      );
     });
   }
   return (
@@ -232,6 +242,7 @@ export function RegisterForm({ role, options, done, cancel }) {
           value={profile}
           onChange={setProfile}
           options={options}
+          materials={materials}
           attribution={consent.attribution}
         />
       ) : (
@@ -282,7 +293,12 @@ export function EditForm({ profile, options, done, cancel }) {
   );
 }
 
-export function ConsentForm({ profile, role, options, done, cancel }) {
+export function ConsentForm({ profile, role, options, done, cancel, record }) {
+  const send =
+    record ||
+    (async (body) =>
+      (await tekaimRequest(`profiles/${profile.profile_id}/consent`, { body }))
+        .profile);
   const [consent, setConsent] = useState(emptyConsent);
   const { busy, error, setError, submit } = useSubmit();
   function save(event) {
@@ -290,11 +306,7 @@ export function ConsentForm({ profile, role, options, done, cancel }) {
     const problem = consentProblem(consent, role);
     if (problem) return setError(problem);
     submit(async () => {
-      const result = await tekaimRequest(
-        `profiles/${profile.profile_id}/consent`,
-        { body: consentPayload(consent, role, options.consent.version) },
-      );
-      done(result.profile);
+      done(await send(consentPayload(consent, role, options.consent.version)));
     });
   }
   return (

@@ -9,6 +9,7 @@ import BusinessPlan from "./components/BusinessPlan";
 import AskPanel from "./components/tekaim/AskPanel";
 import TekaimPage from "./components/tekaim/TekaimPage";
 import { tekaimRequest } from "./services/api";
+import * as vault from "./services/vault";
 import Assistant from "./components/assistant/Assistant";
 import { Loading, ErrorBox, Empty } from "./components/common";
 
@@ -25,17 +26,34 @@ function Layout() {
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [tekaimEnabled, setTekaimEnabled] = useState(false);
+  const [offlineAllowed, setOfflineAllowed] = useState(false);
   const [experts, setExperts] = useState(
     () => window.location.hash === "#experts",
   );
   const main = useRef(null);
   useEffect(() => {
-    tekaimRequest("status")
-      .then((status) => setTekaimEnabled(status.enabled === true))
-      .catch(() => setTekaimEnabled(false));
+    const load = () =>
+      tekaimRequest("status")
+        .then(async (status) => {
+          setTekaimEnabled(status.enabled === true);
+          setOfflineAllowed(status.offline === true);
+          // Keep the offline copy of the website in step with the server.
+          if (await vault.info()) await vault.saveShell();
+        })
+        .catch(async (error) => {
+          // Without a connection, only a prepared device can still be used.
+          if (!error.status && (await vault.info().catch(() => null)))
+            setTekaimEnabled(true);
+        });
     const update = () => setExperts(window.location.hash === "#experts");
     window.addEventListener("hashchange", update);
-    return () => window.removeEventListener("hashchange", update);
+    load();
+    // A page opened without internet learns the settings once it is back.
+    window.addEventListener("online", load);
+    return () => {
+      window.removeEventListener("hashchange", update);
+      window.removeEventListener("online", load);
+    };
   }, []);
   const showExperts = tekaimEnabled && experts;
   useEffect(() => {
@@ -90,7 +108,7 @@ function Layout() {
             <span>MAERII</span>
           </div>
           {showExperts ? (
-            <TekaimPage />
+            <TekaimPage offlineAllowed={offlineAllowed} />
           ) : !w.selectedId ? (
             <Empty title="Select a Material">
               Pick a forest produce from the list to discover what you can make,

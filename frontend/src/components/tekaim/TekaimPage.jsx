@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { tekaimRequest } from "../../services/api";
+import * as vault from "../../services/vault";
 import { Empty, ErrorBox, Loading } from "../common";
 import Accounts, { PasswordForm } from "./Accounts";
 import Contributions from "./Contributions";
 import Feedback from "./Feedback";
+import Offline, { waitingText } from "./Offline";
 import { Field, FormError, useSubmit } from "./fields";
 import { ConsentForm, EditForm, RegisterForm } from "./ProfileForms";
 import Questionnaire from "./Questionnaire";
@@ -140,6 +142,7 @@ function Profiles({ user, options }) {
         contribution={contribution}
         options={options}
         own={expert}
+        person={profileName(profile)}
         close={() => setContribution(null)}
         reload={async () => {
           try {
@@ -241,50 +244,89 @@ const TABS = {
 };
 const home = (user) => (user.role === "reviewer" ? "reviews" : "experts");
 
-export default function TekaimPage() {
+export default function TekaimPage({ offlineAllowed }) {
   const [user, setUser] = useState(undefined);
   const [options, setOptions] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState("experts");
   const [account, setAccount] = useState("");
+  const [device, setDevice] = useState(null);
+  const [offline, setOffline] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   async function start(loggedIn) {
     setError("");
     try {
-      const current = loggedIn || (await tekaimRequest("me")).user;
+      const current =
+        loggedIn || (await tekaimRequest("me", { timeout: 15000 })).user;
       setOptions(await tekaimRequest("options"));
       setNotice("");
-      setTab(home(current));
+      setTab(vault.isUnlocked() ? "offline" : home(current));
       setUser(current);
+      setOffline(false);
     } catch (e) {
-      if (e.status === 401) setUser(null);
+      if (e.status === 401) {
+        setUser(null);
+        setOffline(false);
+      } else if (!e.status && (await vault.info().catch(() => null)))
+        setOffline(true);
       else setError(e.message);
     }
   }
   useEffect(() => {
     start();
+    const load = () => vault.info().then(setDevice, () => setDevice(null));
+    load();
+    return vault.onChange(load);
   }, []);
+  // Coming back online leads to the normal pages, or to the login.
+  useEffect(() => {
+    if (!offline) return undefined;
+    const retry = async () => (await flushDraft()) && start();
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [offline]);
   async function go(id) {
     // Leaving an open questionnaire must not lose its latest answers.
     if (!(await flushDraft())) return;
     setAccount("");
     setTab(id);
   }
-  async function logout() {
+  const mine = device && device.user_id === user?.user_id;
+  async function logout(sure) {
     if (!(await flushDraft())) {
       setNotice(
         "Your latest answers are not saved, so you are still logged in.",
       );
       return;
     }
+    if (mine && (await vault.info())?.count && sure !== true)
+      return setLeaving(true);
+    setLeaving(false);
     try {
       await tekaimRequest("logout", { method: "POST" });
+      vault.lock();
       setUser(null);
     } catch (e) {
       setNotice("Could not log out: " + e.message);
     }
   }
   if (error) return <ErrorBox message={error} retry={() => start()} />;
+  if (offline)
+    return (
+      <div className="tk-page">
+        <div className="tk-bar">
+          <span>You are working without a connection</span>
+          <button
+            className="plain-button"
+            onClick={async () => (await flushDraft()) && start()}
+          >
+            Try to connect
+          </button>
+        </div>
+        <Offline user={null} login={() => start()} />
+      </div>
+    );
   if (user === undefined) return <Loading />;
   if (!user) return <Login done={start} />;
   return (
@@ -294,7 +336,20 @@ export default function TekaimPage() {
           Logged in as <strong>{user.display_name}</strong>
         </span>
         <div className="tk-actions">
-          {TABS[user.role].map(([id, label]) => (
+          {[
+            ...TABS[user.role],
+            ...(["expert", "coordinator"].includes(user.role) &&
+            (offlineAllowed || device)
+              ? [
+                  [
+                    "offline",
+                    mine && device.count
+                      ? `Offline interviews (${device.count})`
+                      : "Offline interviews",
+                  ],
+                ]
+              : []),
+          ].map(([id, label]) => (
             <button
               key={id}
               className="plain-button"
@@ -313,6 +368,28 @@ export default function TekaimPage() {
         </div>
       </div>
       {notice && <p role="status">{notice}</p>}
+      {leaving && (
+        <div className="tk-error" role="alert">
+          <p>
+            {waitingText(device?.count || 0)}. They stay locked with your
+            passcode, but MAERII does not have them yet.
+          </p>
+          <div className="tk-actions">
+            <button
+              className="plain-button"
+              onClick={() => {
+                setLeaving(false);
+                go("offline");
+              }}
+            >
+              Show them
+            </button>
+            <button className="plain-button" onClick={() => logout(true)}>
+              Log out anyway
+            </button>
+          </div>
+        </div>
+      )}
       {tab === "password" ? (
         <PasswordForm
           done={(message) => {
@@ -322,6 +399,12 @@ export default function TekaimPage() {
         />
       ) : tab === "reviews" ? (
         <Reviews key={account} options={options} first={account} />
+      ) : tab === "offline" ? (
+        <Offline
+          user={user}
+          allowed={offlineAllowed}
+          login={() => setUser(null)}
+        />
       ) : tab === "feedback" ? (
         <Feedback
           user={user}

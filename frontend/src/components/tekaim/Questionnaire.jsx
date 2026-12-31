@@ -3,7 +3,7 @@ import { sectionProgress, toggle } from "../../utils/tekaim";
 import { Choices, Field, Select } from "./fields";
 import Media from "./Media";
 import SubmitStep from "./SubmitStep";
-import { useDraft } from "./useDraft";
+import { onlineSaver, useDraft } from "./useDraft";
 
 const asOptions = (list) => Object.fromEntries(list.map((x) => [x, x]));
 
@@ -113,12 +113,25 @@ function SaveStatus({ status, error, save, reload }) {
     saved: "All answers saved",
     saving: "Saving…",
     unsaved: "Not saved yet…",
+    device: "Saved on this device",
   }[status];
   if (text)
     return (
       <p className="tk-save" role="status">
         {text}
       </p>
+    );
+  if (status === "waiting")
+    return (
+      <div className="tk-ask-note" role="status">
+        <p>
+          There is no connection. Your answers are saved on this device and
+          waiting to be sent.
+        </p>
+        <button type="button" className="plain-button" onClick={save}>
+          Try sending now
+        </button>
+      </div>
     );
   return (
     <div className="tk-error" role="alert">
@@ -144,17 +157,29 @@ export default function Questionnaire({
   own,
   close,
   reload,
+  person,
+  device,
 }) {
   const { sections } = contribution;
   const [step, setStep] = useState(0);
-  const { draft, change, save, status, error, revision } =
-    useDraft(contribution);
+  // `device` is given for an interview that is recorded without internet.
+  const [saver] = useState(
+    () =>
+      device?.save ||
+      onlineSaver(contribution, person, options.questionnaire_version),
+  );
+  const { draft, change, save, status, error, revision } = useDraft(
+    contribution,
+    saver,
+    device ? "device" : "saved",
+  );
   const returned = (contribution.events || []).findLast(
     (e) => e.action === "return",
   );
   const [media, setMedia] = useState(contribution.media);
   const files = sections.length;
   const last = files + 1;
+  const lastTitle = device ? "Finish" : "Check and submit";
   const heading = useRef(null);
   const moved = useRef(false);
   useEffect(() => {
@@ -223,7 +248,7 @@ export default function Questionnaire({
           aria-current={step === last ? "step" : undefined}
           onClick={() => setStep(last)}
         >
-          Check and submit
+          {lastTitle}
           <span className="tk-hint">Last step</span>
         </button>
       </nav>
@@ -233,9 +258,10 @@ export default function Questionnaire({
             ? section.title
             : step === files
               ? "Photos and files"
-              : "Check and submit"}
+              : lastTitle}
         </h3>
-        {step === last && (
+        {step === last && device && device.finish}
+        {step === last && !device && (
           <SubmitStep
             contribution={contribution}
             own={own}
@@ -253,6 +279,7 @@ export default function Questionnaire({
             media={media}
             setMedia={setMedia}
             settings={options.media}
+            store={device?.files}
           />
         )}
         {section?.questions.map((question) => (

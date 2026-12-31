@@ -230,6 +230,12 @@ class Neo4jStore:
 
     def create_contribution(self, contribution: dict) -> dict:
         """ABOUT points to the material, so the website's material graph does not show it."""
+        try:
+            return self._new_contribution(contribution)
+        except ConstraintError:  # the same draft arrived twice at the same moment
+            return self.get_contribution(contribution["contribution_id"])
+
+    def _new_contribution(self, contribution: dict) -> dict:
         return self._contributions(
             """
             MATCH (p:TekaimProfile {profile_id: $contribution.profile_id})

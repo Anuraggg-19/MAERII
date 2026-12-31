@@ -3,8 +3,20 @@ import { tekaimRequest } from "../../services/api";
 import { ErrorBox, Loading, Section } from "../common";
 import { StatusBadge } from "./KnowledgeView";
 import { Choices, FormError, useSubmit } from "./fields";
+import { profileName } from "./ProfileView";
+import * as vault from "../../services/vault";
+import { fromServer } from "../../utils/offline";
 
-function StartForm({ profile, options, open, cancel }) {
+const createDraft = async (body) =>
+  (await tekaimRequest("contributions", { body })).contribution;
+
+export function StartForm({
+  profile,
+  options,
+  open,
+  cancel,
+  create = createDraft,
+}) {
   const types = profile.contributor_types;
   const [material, setMaterial] = useState(String(profile.mfp_ids[0]));
   const [roles, setRoles] = useState(types);
@@ -13,16 +25,15 @@ function StartForm({ profile, options, open, cancel }) {
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        submit(async () => {
-          const result = await tekaimRequest("contributions", {
-            body: {
+        submit(async () =>
+          open(
+            await create({
               profile_id: profile.profile_id,
               mfp_id: Number(material),
               roles,
-            },
-          });
-          open(result.contribution);
-        });
+            }),
+          ),
+        );
       }}
     >
       <Choices
@@ -61,6 +72,7 @@ export default function Contributions({ profile, options, open }) {
   const [loadError, setLoadError] = useState("");
   const [starting, setStarting] = useState(false);
   const [confirming, setConfirming] = useState("");
+  const [notice, setNotice] = useState("");
   const { busy, error, submit } = useSubmit();
   const active = profile.consent.status === "given";
   async function load() {
@@ -81,6 +93,20 @@ export default function Contributions({ profile, options, open }) {
     submit(async () =>
       open((await tekaimRequest("contributions/" + id)).contribution),
     );
+  const takeOffline = (id) =>
+    submit(async () => {
+      if (await vault.get(id))
+        throw new Error("This draft is already on this device.");
+      const { contribution } = await tekaimRequest("contributions/" + id);
+      await vault.put(
+        fromServer(
+          contribution,
+          profileName(profile),
+          options.questionnaire_version,
+        ),
+      );
+      setNotice("Ready to use without internet, under Offline interviews.");
+    });
   const remove = (id) =>
     submit(async () => {
       await tekaimRequest("contributions/" + id, { method: "DELETE" });
@@ -139,6 +165,15 @@ export default function Contributions({ profile, options, open }) {
                     {c.status === "draft" ? "Continue" : "View"}
                   </button>
                 )}
+                {active && c.status === "draft" && vault.isUnlocked() && (
+                  <button
+                    className="plain-button"
+                    disabled={busy}
+                    onClick={() => takeOffline(c.contribution_id)}
+                  >
+                    Take offline
+                  </button>
+                )}
                 {c.status === "draft" && (
                   <button
                     className="plain-button"
@@ -152,6 +187,7 @@ export default function Contributions({ profile, options, open }) {
           </li>
         ))}
       </ul>
+      {notice && <p role="status">{notice}</p>}
       <FormError>{error}</FormError>
       {active &&
         (starting ? (

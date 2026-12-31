@@ -144,6 +144,6 @@ def test_parallel_consent_changes_get_unique_versions(login, store):
 
 
 def test_status_and_options(login):
-    assert TestClient(app).get("/api/tekaim/status").json() == {"enabled": True}
+    assert TestClient(app).get("/api/tekaim/status").json() == {"enabled": True, "offline": False}
     assert TestClient(app).get("/api/tekaim/options").status_code == 401
     assert login("expert").get("/api/tekaim/options").json()["consent"]["version"] == CONSENT_VERSION

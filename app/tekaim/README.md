@@ -90,3 +90,24 @@ Known limits:
 - Question words are recognised in English and basic Hindi and Marathi. When unsure, MAERII asks the visitor to rephrase.
 - Names of people other than the contributor are found only with a title such as "Shri", so reviewers must still check.
 - At most 60 passages per material are considered (`MAX_PASSAGES`), found by topic rather than by meaning.
+
+## Offline interviews (switched off)
+
+Coordinators and experts can record interviews without internet and send them later. **Keep this off until the mentors approve the rules below.** To try it, add this to `.env` and restart the server:
+
+```dotenv
+TEKAIM_OFFLINE_ENABLED=true
+```
+
+It needs a secure address: `https://…`, or `http://localhost` on the same computer. Another phone or laptop on a plain `http://` address cannot use it.
+
+- **Prepare** the device once while online, under **Offline interviews**. The person confirms that the device is their own and chooses a passcode.
+- **Stored on the device:** unfinished interviews, their files, the names of the person's own contributors, and the forms. Never other people's entries, review lists, passwords or logins. Everything except the time of preparation, the account's internal ID and the number and sizes of records is encrypted.
+- **Sending** starts by itself when the page is open, unlocked, online and logged in. Consent goes first, then the draft, answers and files. Repeating a request never creates a second record. The copy on the device is deleted only after the server confirms everything.
+- **It stops and asks** if consent was withdrawn, if the consent text or questions changed, or if the draft was also changed elsewhere. Nothing is submitted for review by itself.
+- After 7 days a warning is shown. Nothing is deleted without being asked.
+- Switching the setting off stops new interviews. Prepared devices can still send what they hold.
+
+Limits: a forgotten passcode cannot be recovered. MAERII cannot erase a lost device remotely, and a weak passcode could be guessed by someone who has it. The browser may delete stored interviews if its data is cleared, and some browsers do so after a long time without use. Encryption does not protect against malware on an unlocked device. A withdrawal is noticed only when the device is next online.
+
+Files: `frontend/public/sw.js` (opens the website offline), `frontend/src/services/vault.js` (encrypted storage), `frontend/src/utils/offline.js` (sending). Tests: `tests/tekaim/test_offline.py`, `frontend/tests/offline.test.js` and, after a build, `node tests/tekaim.offline.browser.cjs`.

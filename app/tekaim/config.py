@@ -16,6 +16,8 @@ def _flag(name: str) -> bool:
 @dataclass(frozen=True)
 class Settings:
     enabled: bool = field(default_factory=lambda: _flag("TEKAIM_ENABLED"))
+    # Interviews kept on a phone or laptop until there is internet. Off until the mentors approve the rules.
+    offline: bool = field(default_factory=lambda: _flag("TEKAIM_OFFLINE_ENABLED"))
     # Must be true when served over HTTPS; plain local HTTP needs false.
     secure_cookie: bool = field(default_factory=lambda: _flag("TEKAIM_SECURE_COOKIE"))
     # Uploaded files. The default is inside data/, which Git ignores.

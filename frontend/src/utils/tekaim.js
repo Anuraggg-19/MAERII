@@ -96,13 +96,17 @@ export function formatSize(bytes) {
   if (mb >= 1) return `${Math.round(mb * 10) / 10} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
+export function fileKind(file) {
+  const start = file.type.split("/")[0];
+  return (
+    { image: "photo", video: "video", audio: "audio" }[start] ||
+    (file.type === "application/pdf" ? "document" : "")
+  );
+}
 // A quick check before a slow upload; the server decides from the content.
 export function fileProblem(file, media, limits) {
   if (!file.size) return "This file is empty.";
-  const start = file.type.split("/")[0];
-  const kind =
-    { image: "photo", video: "video", audio: "audio" }[start] ||
-    (file.type === "application/pdf" ? "document" : "");
+  const kind = fileKind(file);
   if (!kind) return "Use a photo, a video, an audio recording or a PDF.";
   const { max_bytes, max_count, group, label } = limits[kind];
   if (file.size > max_bytes)

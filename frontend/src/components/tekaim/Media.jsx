@@ -29,7 +29,29 @@ export function Preview({ item, name }) {
   );
 }
 
-export default function Media({ contribution, media, setMedia, settings }) {
+// Where files go. An offline interview passes a store that keeps them on the device.
+const serverStore = (id) => ({
+  Preview,
+  add: async (file, form, onProgress) =>
+    (await uploadMedia(id, file, form, onProgress)).media,
+  setPrivate: async (item, value) =>
+    (
+      await tekaimRequest("media/" + item.media_id, {
+        method: "PATCH",
+        body: { private: value },
+      })
+    ).media,
+  remove: (item) =>
+    tekaimRequest("media/" + item.media_id, { method: "DELETE" }),
+});
+
+export default function Media({
+  contribution,
+  media,
+  setMedia,
+  settings,
+  store = serverStore(contribution.contribution_id),
+}) {
   const [file, setFile] = useState(null);
   const [form, setForm] = useState(blank);
   const [progress, setProgress] = useState(null);
@@ -58,13 +80,8 @@ export default function Media({ contribution, media, setMedia, settings }) {
     submit(async () => {
       setProgress(0);
       try {
-        const result = await uploadMedia(
-          contribution.contribution_id,
-          file,
-          form,
-          setProgress,
-        );
-        setMedia((old) => [...old, result.media]);
+        const added = await store.add(file, form, setProgress);
+        setMedia((old) => [...old, added]);
         setNotice("File added.");
         setFile(null);
         setForm(blank);
@@ -76,17 +93,14 @@ export default function Media({ contribution, media, setMedia, settings }) {
   }
   const togglePrivate = (item) =>
     submit(async () => {
-      const result = await tekaimRequest("media/" + item.media_id, {
-        method: "PATCH",
-        body: { private: !item.private },
-      });
+      const changed = await store.setPrivate(item, !item.private);
       setMedia((old) =>
-        old.map((m) => (m.media_id === item.media_id ? result.media : m)),
+        old.map((m) => (m.media_id === item.media_id ? changed : m)),
       );
     });
   const remove = (item) =>
     submit(async () => {
-      await tekaimRequest("media/" + item.media_id, { method: "DELETE" });
+      await store.remove(item);
       setMedia((old) => old.filter((m) => m.media_id !== item.media_id));
       setConfirming("");
       setNotice("File deleted.");
@@ -106,9 +120,16 @@ export default function Media({ contribution, media, setMedia, settings }) {
         {media.map((item, index) => {
           const name =
             item.caption || `${stages[item.stage]} (file ${index + 1})`;
+          if (item.on_server)
+            return (
+              <li key={item.media_id}>
+                <strong>{name}</strong>
+                <p className="tk-hint">Already sent to MAERII</p>
+              </li>
+            );
           return (
             <li key={item.media_id}>
-              <Preview item={item} name={name} />
+              <store.Preview item={item} name={name} />
               <div>
                 <strong>{name}</strong>
                 <p className="tk-hint">
@@ -198,7 +219,9 @@ export default function Media({ contribution, media, setMedia, settings }) {
           <span>Private: only the MAERII team may see this file.</span>
         </label>
         <button type="button" className="market-trigger" onClick={add}>
-          {progress === null ? "Upload file" : `Uploading ${progress}%`}
+          {progress !== null
+            ? `Uploading ${progress}%`
+            : store.label || "Upload file"}
         </button>
       </fieldset>
       {progress !== null && (

@@ -180,5 +180,13 @@ def clean_answers(questions: list[dict], answers: Any) -> dict:
     return {key: value for key, value in cleaned.items() if value is not None}
 
 
+def template() -> dict:
+    """The whole questionnaire with its rules, for choosing the questions on a device without internet."""
+    return {
+        "version": QUESTIONNAIRE_VERSION, "sections": SECTIONS,
+        "parts": PLANT_PARTS, "material_parts": MATERIAL_PARTS,
+    }
+
+
 def questions_in(sections: list[dict]) -> list[dict]:
     return [question for section in sections for question in section["questions"]]

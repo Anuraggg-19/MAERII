@@ -65,13 +65,19 @@ export async function tekaimRequest(path, options) {
   }
 }
 // XMLHttpRequest, because fetch cannot report upload progress.
-export function uploadMedia(contributionId, file, details, onProgress) {
+export function uploadMedia(
+  contributionId,
+  file,
+  details,
+  onProgress = () => {},
+) {
   return new Promise((resolve, reject) => {
     const query = new URLSearchParams({
       stage: details.stage,
       private: details.private,
       people_agreed: details.people_agreed,
     });
+    if (details.upload_id) query.set("upload_id", details.upload_id);
     const xhr = new XMLHttpRequest();
     xhr.open(
       "POST",
@@ -85,13 +91,13 @@ export function uploadMedia(contributionId, file, details, onProgress) {
     xhr.onload = () => {
       if (xhr.status === 201 && xhr.response) return resolve(xhr.response);
       const detail = xhr.response?.detail;
-      reject(
-        new Error(
-          typeof detail === "string"
-            ? detail
-            : "The file could not be uploaded. Please try again.",
-        ),
+      const error = new Error(
+        typeof detail === "string"
+          ? detail
+          : "The file could not be uploaded. Please try again.",
       );
+      error.status = xhr.status;
+      reject(error);
     };
     xhr.onerror = () =>
       reject(

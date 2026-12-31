@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -19,7 +20,7 @@ from app.tekaim.router import get_service
 from app.tekaim import outside
 from tests.tekaim.memory_store import MATERIALS, MemoryStore
 
-service = AccountService(MemoryStore(), Settings(enabled=True))
+service = AccountService(MemoryStore(), Settings(enabled=True, offline="offline" in sys.argv))
 service.create_user("admin", "Test Admin", "admin", "browser-test-pass")
 server.app.dependency_overrides[get_service] = lambda: service
 materials = [{"mfp_id": i, "name": name, "category": "Forest Produce", "msp": 30, "unit": "kg"} for i, name in MATERIALS.items()]
@@ -49,5 +50,30 @@ if "demo" in sys.argv:
     for username, role in (("coord", "coordinator"), ("rev", "reviewer")):
         service.create_user(username, "Test " + username, role, "browser-test-pass")
     demo.add_samples(service.store, LocalFiles(service.settings.media_dir), "coord")
+
+if "offline" in sys.argv:
+    from app.tekaim import options, questions
+
+    for username, role in (("coord", "coordinator"), ("coord2", "coordinator"), ("rev", "reviewer")):
+        service.create_user(username, "Test " + username, role, "browser-test-pass")
+
+    # Lets the test change the rules while a device is away, and count what arrived.
+    @server.app.post("/test/rules")
+    def change_rules(consent: str = "", questionnaire: str = "", offline: bool = True):
+        service.settings = replace(service.settings, offline=offline)
+        options.CONSENT_VERSION = consent or options.CONSENT_VERSION
+        questions.QUESTIONNAIRE_VERSION = questionnaire or questions.QUESTIONNAIRE_VERSION
+        from app.tekaim import router
+        router.QUESTIONNAIRE_VERSION = questions.QUESTIONNAIRE_VERSION
+
+    @server.app.get("/test/records")
+    def records():
+        store = service.store
+        return {
+            "profiles": len(store.profiles), "media": len(store.media),
+            "contributions": [
+                {"status": c["status"], "answers": json.loads(c["answers_json"])} for c in store.contributions.values()
+            ],
+        }
 
 uvicorn.run(server.app, host="127.0.0.1", port=int(sys.argv[1]), log_level="warning")

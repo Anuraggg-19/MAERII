@@ -5,15 +5,16 @@ import json
 import logging
 import uuid
 from pathlib import Path
+from typing import Optional
 
 from . import questions
 from .media import LIMITS, STAGES, Incoming, LocalFiles, MediaError, prepare
-from .profiles import NotFound, ProfileError, ProfileService, _now, current_consent
+from .profiles import NotFound, ProfileError, ProfileService, _now, current_consent, device_id
 from .versions import number
 
 MAX_OPEN_DRAFTS = 20
 MAX_CAPTION = 300
-MEDIA_FIELDS = ("media_id", "kind", "mime", "size", "stage", "caption", "private", "created_at")
+MEDIA_FIELDS = ("media_id", "kind", "mime", "size", "stage", "caption", "private", "created_at", "upload_id")
 log = logging.getLogger(__name__)
 
 
@@ -31,7 +32,7 @@ class ContributionService:
         view = {key: contribution[key] for key in (
             "contribution_id", "profile_id", "mfp_id", "roles", "status", "revision", "created_at", "updated_at",
         )}
-        view.update({key: contribution.get(key) for key in ("entry_id", "parent_id", "correction_reason")})
+        view.update({key: contribution.get(key) for key in ("entry_id", "parent_id", "correction_reason", "operation_id")})
         view.update(version=number(contribution), change_requested=bool(contribution.get("change_requested")))
         view["material"] = names.get(contribution["mfp_id"], f"Material {contribution['mfp_id']}")
         if full:
@@ -56,7 +57,9 @@ class ContributionService:
         self.profiles._managed(user, contribution["profile_id"])
         return contribution
 
-    def create(self, user: dict, profile_id: str, mfp_id: int, roles: list[str]) -> dict:
+    def create(self, user: dict, profile_id: str, mfp_id: int, roles: list[str], contribution_id: Optional[str] = None) -> dict:
+        if device_id(contribution_id) and self.store.get_contribution(contribution_id):
+            return self._sent_before(user, contribution_id, profile_id, mfp_id)
         profile = self._consenting_profile(user, profile_id)
         if mfp_id not in profile["mfp_ids"]:
             raise ProfileError("Add this material to the profile first")
@@ -67,12 +70,19 @@ class ContributionService:
         if len(drafts) >= MAX_OPEN_DRAFTS:
             raise ProfileError(f"This contributor already has {MAX_OPEN_DRAFTS} drafts. Finish or delete one first")
         now = _now()
-        return self._view(self.store.create_contribution({
-            "contribution_id": str(uuid.uuid4()), "profile_id": profile_id, "mfp_id": mfp_id, "roles": roles,
+        saved = self.store.create_contribution({
+            "contribution_id": contribution_id or str(uuid.uuid4()), "profile_id": profile_id, "mfp_id": mfp_id, "roles": roles,
             "status": "draft", "revision": 1, "answers_json": "{}", "restricted_sections": [],
             "questionnaire_version": questions.QUESTIONNAIRE_VERSION,
             "created_by": user["user_id"], "created_at": now, "updated_at": now,
-        }))
+        })
+        return self._sent_before(user, saved["contribution_id"], profile_id, mfp_id) if contribution_id else self._view(saved)
+
+    def _sent_before(self, user: dict, contribution_id: str, profile_id: str, mfp_id: int) -> dict:
+        contribution = self._owned(user, contribution_id)
+        if (contribution["profile_id"], contribution["mfp_id"]) != (profile_id, mfp_id):
+            raise Conflict()
+        return self._view(contribution)
 
     def list(self, user: dict, profile_id: str) -> list[dict]:
         self.profiles._managed(user, profile_id)
@@ -81,9 +91,14 @@ class ContributionService:
     def get(self, user: dict, contribution_id: str) -> dict:
         return self._view(self._owned(user, contribution_id))
 
-    def save(self, user: dict, contribution_id: str, revision: int, answers: dict, restricted: list[str]) -> dict:
+    def save(
+        self, user: dict, contribution_id: str, revision: int, answers: dict, restricted: list[str],
+        operation_id: Optional[str] = None,
+    ) -> dict:
         contribution = self._owned(user, contribution_id)
         self._consenting_profile(user, contribution["profile_id"])
+        if device_id(operation_id) and contribution.get("operation_id") == operation_id:
+            return self._view(contribution, full=False)  # these exact answers already arrived
         sections = questions.build(contribution["roles"], contribution["mfp_id"])
         try:
             cleaned = questions.clean_answers(questions.questions_in(sections), answers)
@@ -95,9 +110,12 @@ class ContributionService:
         saved = self.store.save_draft(contribution_id, revision, {
             "answers_json": json.dumps(cleaned, ensure_ascii=False),
             "restricted_sections": [key for key in section_ids if key in restricted],
-            "updated_at": _now(),
+            "updated_at": _now(), "operation_id": operation_id,
         })
         if not saved:
+            latest = self.store.get_contribution(contribution_id)
+            if operation_id and latest and latest.get("operation_id") == operation_id:
+                return self._view(latest, full=False)  # the same request won the race
             raise Conflict()
         return self._view(saved, full=False)
 
@@ -114,7 +132,7 @@ class ContributionService:
 
     @staticmethod
     def _media_view(media: dict) -> dict:
-        return {key: media[key] for key in MEDIA_FIELDS}
+        return {key: media.get(key) for key in MEDIA_FIELDS}
 
     def _delete_file(self, media_id: str) -> None:
         try:
@@ -144,9 +162,12 @@ class ContributionService:
 
     def add_media(
         self, user: dict, contribution_id: str, temporary: Path, incoming: Incoming,
-        stage: str, caption: str, private: bool,
+        stage: str, caption: str, private: bool, upload_id: Optional[str] = None,
     ) -> dict:
         incoming.finish()
+        sent = self._uploaded(contribution_id, device_id(upload_id))
+        if sent:
+            return sent
         self._check_room(contribution_id, incoming.kind)
         details = prepare(temporary, incoming)
         self._check_room(contribution_id, details["kind"])
@@ -158,7 +179,7 @@ class ContributionService:
                 {
                     "media_id": media_id, "contribution_id": contribution_id, **details, "stage": stage,
                     "caption": caption.strip(), "private": private, "people_agreed": True,
-                    "created_by": user["user_id"], "created_at": _now(),
+                    "created_by": user["user_id"], "created_at": _now(), "upload_id": upload_id,
                 },
                 LIMITS[details["kind"]]["group"], LIMITS[details["kind"]]["max_count"],
             )
@@ -166,8 +187,15 @@ class ContributionService:
             if not saved:
                 self._delete_file(media_id)
         if not saved:
+            sent = self._uploaded(contribution_id, upload_id)
+            if sent:
+                return sent
             raise MediaError("This file was already added, or the limit was reached")
         return self._media_view(saved)
+
+    def _uploaded(self, contribution_id: str, upload_id: Optional[str]) -> Optional[dict]:
+        found = (m for m in self.store.list_media(contribution_id) if upload_id and m.get("upload_id") == upload_id)
+        return next(map(self._media_view, found), None)
 
     def _owned_media(self, user: dict, media_id: str) -> dict:
         media = self.store.get_media(media_id)

@@ -29,6 +29,31 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def device_id(value: Optional[str]) -> Optional[str]:
+    """An ID made on the contributor's device, so that sending twice creates one record."""
+    if value is None:
+        return None
+    try:
+        if str(uuid.UUID(value)) == value:
+            return value
+    except ValueError:
+        pass
+    raise ProfileError("This record has an invalid ID")
+
+
+def _device_time(value: Optional[str]) -> Optional[str]:
+    """When consent was given according to the device. Kept apart from the server's own time."""
+    if value is None:
+        return None
+    try:
+        given = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        given = None
+    if not given or not given.tzinfo:
+        raise ProfileError("The time consent was given is not valid")
+    return given.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
 def _choice(value, allowed, label: str) -> None:
     if value not in allowed:
         raise ProfileError(f"Choose a valid {label}")
@@ -93,6 +118,7 @@ class ProfileService:
             user, status="given", audience=data["audience"], attribution=data["attribution"],
             use_in_answers=data.get("use_in_answers") is True, method=method,
             explained_in=data["explained_in"], statement_version=options.CONSENT_VERSION,
+            **({"given_on_device_at": _device_time(data["given_at"])} if data.get("given_at") else {}),
         )
 
     @staticmethod
@@ -136,12 +162,15 @@ class ProfileService:
 
     # ── Operations ──────────────────────────────────────────────────────────
 
-    def create(self, user: dict, profile: dict, consent: dict, sample: bool = False) -> dict:
+    def create(self, user: dict, profile: dict, consent: dict, sample: bool = False, profile_id: Optional[str] = None) -> dict:
         """`sample` marks made-up demonstration data. The website cannot set or remove it."""
+        sent = device_id(profile_id) and self._already_sent(user, profile_id)
+        if sent:
+            return sent
         clean = self._clean_profile(profile)
         record = self._clean_consent(user, consent, clean["name"])
         now = _now()
-        clean.update(profile_id=str(uuid.uuid4()), created_by=user["user_id"], created_at=now, updated_at=now)
+        clean.update(profile_id=profile_id or str(uuid.uuid4()), created_by=user["user_id"], created_at=now, updated_at=now)
         if sample:
             clean["sample"] = True
         if user["role"] == "expert":
@@ -150,7 +179,14 @@ class ProfileService:
         try:
             return self._view(user, self.store.create_profile(clean, {**record, "version": 1}))
         except DuplicateProfile:
+            sent = profile_id and self._already_sent(user, profile_id)
+            if sent:
+                return sent
             raise ProfileError("You already have a profile") from None
+
+    def _already_sent(self, user: dict, profile_id: str) -> Optional[dict]:
+        """The profile as it is now. Repeating a request never restores consent that was withdrawn since."""
+        return self._view(user, self._managed(user, profile_id)) if self.store.get_profile(profile_id) else None
 
     def list(self, user: dict) -> list[dict]:
         only = None if user["role"] in ("reviewer", "admin") else user["user_id"]
