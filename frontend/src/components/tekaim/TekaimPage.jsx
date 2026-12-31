@@ -120,6 +120,7 @@ function Profiles({ user, options }) {
       <Questionnaire
         key={contribution.contribution_id + contribution.revision}
         contribution={contribution}
+        options={options}
         close={() => setContribution(null)}
         reload={async () => {
           try {

@@ -156,6 +156,64 @@ async function main() {
     await check(coord, "questionnaire-phone");
     await coord.setViewportSize({ width: 1280, height: 900 });
 
+    // Files: refused when unsuitable, shown after upload, and removable.
+    await coord.getByRole("button", { name: /Photos and files/ }).click();
+    const fileInput = coord.getByLabel("File", { exact: true });
+    await fileInput.setInputFiles({
+      name: "a.zip",
+      mimeType: "application/zip",
+      buffer: Buffer.from("PK"),
+    });
+    await coord.getByText("Use a photo, a video").waitFor();
+    await fileInput.setInputFiles({
+      name: "fake.jpg",
+      mimeType: "image/jpeg",
+      buffer: Buffer.from("not a photo"),
+    });
+    await coord.getByLabel("Collecting", { exact: true }).check();
+    await coord.getByRole("button", { name: "Upload file" }).click();
+    await coord.getByText("Confirm that everyone").waitFor();
+    await coord.getByLabel(/Everyone who can be seen/).check();
+    await coord.getByRole("button", { name: "Upload file" }).click();
+    await coord.getByText(/Use a JPG, PNG or WebP/).waitFor();
+    const picture = await coord.screenshot();
+    await fileInput.setInputFiles({
+      name: "photo.png",
+      mimeType: "image/png",
+      buffer: picture,
+    });
+    await coord.getByLabel("Short description (optional)").fill("महुआ sample");
+    await coord.getByRole("button", { name: "Upload file" }).click();
+    await coord.getByText("File added.").waitFor();
+    await coord.waitForFunction(
+      () => document.querySelector(".tk-media img")?.naturalWidth > 0,
+    );
+    await coord.getByLabel("Keep this file private").click();
+    // The tick appears only once the server has confirmed it.
+    await coord
+      .getByRole("checkbox", { name: "Keep this file private", checked: true })
+      .waitFor();
+    await check(coord, "files");
+    await coord.setViewportSize({ width: 375, height: 740 });
+    await check(coord, "files-phone");
+    await coord.setViewportSize({ width: 1280, height: 900 });
+    await fileInput.setInputFiles({
+      name: "note.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4 sample"),
+    });
+    await coord.getByLabel("Something else").check();
+    await coord.getByLabel(/Everyone who can be seen/).check();
+    await coord.getByRole("button", { name: "Upload file" }).click();
+    await coord.getByRole("link", { name: "Download PDF" }).waitFor();
+    await coord.getByRole("button", { name: "Delete file" }).last().click();
+    await coord.getByRole("button", { name: "Yes, delete file" }).click();
+    await coord.getByText("File deleted.").waitFor();
+    assert.equal(
+      await coord.getByRole("link", { name: "Download PDF" }).count(),
+      0,
+    );
+
     // A failed save is reported and can be retried without losing answers.
     await coord.route("**/api/tekaim/contributions/*", (route) =>
       route.abort(),
@@ -200,6 +258,11 @@ async function main() {
       await coord.getByLabel("Who buys it, or might buy it?").inputValue(),
       "Sample buyer",
     );
+
+    await coord.getByRole("button", { name: /Photos and files/ }).click();
+    await coord.getByRole("img", { name: "महुआ sample" }).waitFor();
+    assert.ok(await coord.getByLabel("Keep this file private").isChecked());
+    await coord.getByRole("button", { name: /Costs and selling/ }).click();
 
     // A second window cannot silently overwrite newer answers.
     const second = await coord.context().newPage();

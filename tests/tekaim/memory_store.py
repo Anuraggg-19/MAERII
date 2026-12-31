@@ -11,6 +11,7 @@ class MemoryStore:
 
     def __init__(self):
         self.users, self.sessions, self.profiles, self.contributions = {}, {}, {}, {}
+        self.media = {}
 
     def create_user(self, user):
         if user["username"] in self.users:
@@ -101,6 +102,35 @@ class MemoryStore:
 
     def delete_draft(self, contribution_id):
         if self.contributions.get(contribution_id, {}).get("status") != "draft":
-            return False
+            return None
         del self.contributions[contribution_id]
-        return True
+        media_ids = [m["media_id"] for m in self.list_media(contribution_id)]
+        for media_id in media_ids:
+            del self.media[media_id]
+        return media_ids
+
+    def _draft_media(self, media_id):
+        media = self.media.get(media_id)
+        return media if media and self.contributions[media["contribution_id"]]["status"] == "draft" else None
+
+    def add_media(self, media, group, max_count):
+        existing = self.list_media(media["contribution_id"])
+        if sum(m["kind"] in group for m in existing) >= max_count or media["sha256"] in {m["sha256"] for m in existing}:
+            return None
+        self.media[media["media_id"]] = dict(media)
+        return dict(media)
+
+    def list_media(self, contribution_id):
+        return [dict(m) for m in self.media.values() if m["contribution_id"] == contribution_id]
+
+    def get_media(self, media_id):
+        return copy.copy(self.media.get(media_id))
+
+    def set_media_private(self, media_id, private):
+        media = self._draft_media(media_id)
+        if media:
+            media["private"] = private
+        return copy.copy(media)
+
+    def delete_media(self, media_id):
+        return bool(self._draft_media(media_id) and self.media.pop(media_id))

@@ -106,7 +106,7 @@ export default function Contributions({ profile, options, open }) {
             </div>
             {confirming === c.contribution_id ? (
               <div className="tk-actions" role="alert">
-                <span>Delete this draft for good?</span>
+                <span>Delete this draft and its files for good?</span>
                 <button
                   className="plain-button"
                   disabled={busy}

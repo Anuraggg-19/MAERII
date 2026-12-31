@@ -64,3 +64,41 @@ export async function tekaimRequest(path, options) {
     throw error;
   }
 }
+// XMLHttpRequest, because fetch cannot report upload progress.
+export function uploadMedia(contributionId, file, details, onProgress) {
+  return new Promise((resolve, reject) => {
+    const query = new URLSearchParams({
+      stage: details.stage,
+      private: details.private,
+      people_agreed: details.people_agreed,
+    });
+    const xhr = new XMLHttpRequest();
+    xhr.open(
+      "POST",
+      `/api/tekaim/contributions/${contributionId}/media?${query}`,
+    );
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.setRequestHeader("X-Caption", encodeURIComponent(details.caption));
+    xhr.responseType = "json";
+    xhr.upload.onprogress = (e) =>
+      e.lengthComputable && onProgress(Math.round((100 * e.loaded) / e.total));
+    xhr.onload = () => {
+      if (xhr.status === 201 && xhr.response) return resolve(xhr.response);
+      const detail = xhr.response?.detail;
+      reject(
+        new Error(
+          typeof detail === "string"
+            ? detail
+            : "The file could not be uploaded. Please try again.",
+        ),
+      );
+    };
+    xhr.onerror = () =>
+      reject(
+        new Error(
+          "The upload was interrupted. Check your connection and try again.",
+        ),
+      );
+    xhr.send(file);
+  });
+}

@@ -18,6 +18,7 @@ CONSTRAINTS = {
     "tekaim_profile_owner": ("TekaimProfile", "owner_user_id"),
     "tekaim_consent": ("TekaimConsent", "consent_id"),
     "tekaim_contribution": ("TekaimContribution", "contribution_id"),
+    "tekaim_media": ("TekaimMedia", "media_id"),
 }
 
 
@@ -216,11 +217,15 @@ class Neo4jStore:
         )
 
     def save_draft(self, contribution_id: str, revision: int, changes: dict) -> Optional[dict]:
-        """Save only if nobody saved since `revision`. The first SET locks the draft before comparing."""
+        """Save only if nobody saved since `revision`.
+
+        The first SET takes the write lock. It must not mention any property that is
+        compared afterwards, or that value could be read before the lock is held.
+        """
         rows = self._contributions(
             """
             MATCH (c:TekaimContribution {contribution_id: $id})
-            SET c.revision = c.revision
+            SET c.write_lock = randomUUID()
             WITH c WHERE c.revision = $revision AND c.status = 'draft'
             SET c += $changes, c.revision = c.revision + 1
             """,
@@ -228,12 +233,71 @@ class Neo4jStore:
         )
         return rows[0] if rows else None
 
-    def delete_draft(self, contribution_id: str) -> bool:
-        return bool(self._run(
+    def delete_draft(self, contribution_id: str) -> Optional[list[str]]:
+        """Delete a draft with its media records. Returns the media IDs, or None if it is not a draft."""
+        rows = self._run(
             """
-            MATCH (c:TekaimContribution {contribution_id: $id, status: 'draft'})
+            MATCH (c:TekaimContribution {contribution_id: $id})
+            SET c.write_lock = randomUUID()
+            WITH c WHERE c.status = 'draft'
+            OPTIONAL MATCH (c)-[:HAS_MEDIA]->(m:TekaimMedia)
+            WITH c, collect(m) AS media, collect(m.media_id) AS media_ids
+            FOREACH (m IN media | DETACH DELETE m)
             DETACH DELETE c
-            RETURN true AS deleted
+            RETURN media_ids
             """,
             id=contribution_id,
+        )
+        return rows[0]["media_ids"] if rows else None
+
+    # ── Media records (the files themselves are kept outside the database) ──
+
+    def _media(self, query: str, **params: Any) -> list[dict]:
+        rows = self._run(query + " RETURN m {.*} AS media ORDER BY m.created_at, m.media_id", **params)
+        return [row["media"] for row in rows]
+
+    def add_media(self, media: dict, group: list[str], max_count: int) -> Optional[dict]:
+        """Add a record unless the draft is full or already has this file. The first SET locks the draft."""
+        rows = self._media(
+            """
+            MATCH (c:TekaimContribution {contribution_id: $media.contribution_id})
+            SET c.write_lock = randomUUID()
+            WITH c
+            WHERE c.status = 'draft'
+              AND COUNT { (c)-[:HAS_MEDIA]->(x) WHERE x.kind IN $group } < $max_count
+              AND NOT EXISTS { (c)-[:HAS_MEDIA]->(x) WHERE x.sha256 = $media.sha256 }
+            CREATE (c)-[:HAS_MEDIA]->(m:TekaimMedia)
+            SET m = $media
+            """,
+            media=media, group=group, max_count=max_count,
+        )
+        return rows[0] if rows else None
+
+    def list_media(self, contribution_id: str) -> list[dict]:
+        return self._media(
+            "MATCH (:TekaimContribution {contribution_id: $id})-[:HAS_MEDIA]->(m:TekaimMedia)", id=contribution_id
+        )
+
+    def get_media(self, media_id: str) -> Optional[dict]:
+        rows = self._media("MATCH (m:TekaimMedia {media_id: $id})", id=media_id)
+        return rows[0] if rows else None
+
+    def set_media_private(self, media_id: str, private: bool) -> Optional[dict]:
+        rows = self._media(
+            """
+            MATCH (:TekaimContribution {status: 'draft'})-[:HAS_MEDIA]->(m:TekaimMedia {media_id: $id})
+            SET m.private = $private
+            """,
+            id=media_id, private=private,
+        )
+        return rows[0] if rows else None
+
+    def delete_media(self, media_id: str) -> bool:
+        return bool(self._run(
+            """
+            MATCH (:TekaimContribution {status: 'draft'})-[:HAS_MEDIA]->(m:TekaimMedia {media_id: $id})
+            DETACH DELETE m
+            RETURN true AS deleted
+            """,
+            id=media_id,
         ))

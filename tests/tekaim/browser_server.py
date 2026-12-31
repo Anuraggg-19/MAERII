@@ -1,10 +1,13 @@
 """The real website on in-memory data, for browser tests. Needs no database, keys or network."""
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 os.environ.update(TEKAIM_ENABLED="true", ASSISTANT_ENABLED="false")
+media_folder = tempfile.TemporaryDirectory()
+os.environ["TEKAIM_MEDIA_DIR"] = media_folder.name
 
 import uvicorn
 

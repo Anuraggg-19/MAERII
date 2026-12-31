@@ -2,12 +2,18 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
+from pathlib import Path
 
 from . import questions
+from .media import LIMITS, STAGES, Incoming, LocalFiles, MediaError, prepare
 from .profiles import NotFound, ProfileError, ProfileService, _now, current_consent
 
 MAX_OPEN_DRAFTS = 20
+MAX_CAPTION = 300
+MEDIA_FIELDS = ("media_id", "kind", "mime", "size", "stage", "caption", "private", "created_at")
+log = logging.getLogger(__name__)
 
 
 class Conflict(Exception):
@@ -15,8 +21,8 @@ class Conflict(Exception):
 
 
 class ContributionService:
-    def __init__(self, store):
-        self.store = store
+    def __init__(self, store, files: LocalFiles):
+        self.store, self.files = store, files
         self.profiles = ProfileService(store)
 
     def _view(self, contribution: dict, full: bool = True) -> dict:
@@ -30,6 +36,7 @@ class ContributionService:
                 answers=json.loads(contribution["answers_json"]),
                 restricted_sections=contribution["restricted_sections"],
                 sections=questions.build(contribution["roles"], contribution["mfp_id"]),
+                media=[self._media_view(item) for item in self.store.list_media(contribution["contribution_id"])],
             )
         return view
 
@@ -93,5 +100,94 @@ class ContributionService:
     def delete(self, user: dict, contribution_id: str) -> None:
         """Only drafts can be deleted; this stays possible after consent is withdrawn."""
         self._owned(user, contribution_id)
-        if not self.store.delete_draft(contribution_id):
+        media_ids = self.store.delete_draft(contribution_id)
+        if media_ids is None:
             raise Conflict()
+        for media_id in media_ids:
+            self._delete_file(media_id)
+
+    # ── Media ───────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _media_view(media: dict) -> dict:
+        return {key: media[key] for key in MEDIA_FIELDS}
+
+    def _delete_file(self, media_id: str) -> None:
+        try:
+            self.files.delete(media_id)
+        except OSError as exc:
+            # The record is gone, so nobody can open it; an operator must remove the file.
+            log.error("Could not delete media file %s: %s", media_id, type(exc).__name__)
+
+    def _check_room(self, contribution_id: str, kind: str) -> None:
+        limit = LIMITS[kind]
+        used = sum(item["kind"] in limit["group"] for item in self.store.list_media(contribution_id))
+        if used >= limit["max_count"]:
+            raise MediaError(f"The limit is {limit['max_count']} {limit['label']}. Remove one first")
+
+    def check_upload(self, user: dict, contribution_id: str, stage: str, caption: str, people_agreed: bool) -> None:
+        """Refuse early, before receiving a large file."""
+        contribution = self._owned(user, contribution_id)
+        self._consenting_profile(user, contribution["profile_id"])
+        if contribution["status"] != "draft":
+            raise Conflict()
+        if not people_agreed:
+            raise MediaError("Confirm that everyone who can be recognised has agreed")
+        if stage not in STAGES:
+            raise MediaError("Choose what the file shows")
+        if len(caption) > MAX_CAPTION:
+            raise MediaError(f"The description must be {MAX_CAPTION} characters or fewer")
+
+    def add_media(
+        self, user: dict, contribution_id: str, temporary: Path, incoming: Incoming,
+        stage: str, caption: str, private: bool,
+    ) -> dict:
+        incoming.finish()
+        self._check_room(contribution_id, incoming.kind)
+        details = prepare(temporary, incoming)
+        self._check_room(contribution_id, details["kind"])
+        media_id = str(uuid.uuid4())
+        self.files.keep(temporary, media_id)
+        saved = None
+        try:
+            saved = self.store.add_media(
+                {
+                    "media_id": media_id, "contribution_id": contribution_id, **details, "stage": stage,
+                    "caption": caption.strip(), "private": private, "people_agreed": True,
+                    "created_by": user["user_id"], "created_at": _now(),
+                },
+                LIMITS[details["kind"]]["group"], LIMITS[details["kind"]]["max_count"],
+            )
+        finally:
+            if not saved:
+                self._delete_file(media_id)
+        if not saved:
+            raise MediaError("This file was already added, or the limit was reached")
+        return self._media_view(saved)
+
+    def _owned_media(self, user: dict, media_id: str) -> dict:
+        media = self.store.get_media(media_id)
+        if not media:
+            raise NotFound()
+        self._owned(user, media["contribution_id"])
+        return media
+
+    def open_media(self, user: dict, media_id: str) -> tuple[dict, Path]:
+        media = self._owned_media(user, media_id)
+        path = self.files.path(media_id)
+        if not path:
+            raise NotFound()
+        return media, path
+
+    def set_media_private(self, user: dict, media_id: str, private: bool) -> dict:
+        self._owned_media(user, media_id)
+        media = self.store.set_media_private(media_id, private)
+        if not media:
+            raise Conflict()
+        return self._media_view(media)
+
+    def delete_media(self, user: dict, media_id: str) -> None:
+        self._owned_media(user, media_id)
+        if not self.store.delete_media(media_id):
+            raise Conflict()
+        self._delete_file(media_id)

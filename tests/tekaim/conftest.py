@@ -24,6 +24,13 @@ def fast_hashing(monkeypatch):
     monkeypatch.setattr(security, "_N", 2**4)
 
 
+@pytest.fixture(autouse=True)
+def media_dir(monkeypatch, tmp_path):
+    """Uploads in tests never reach the project's data folder."""
+    monkeypatch.setenv("TEKAIM_MEDIA_DIR", str(tmp_path / "media"))
+    return tmp_path / "media"
+
+
 @pytest.fixture(scope="session")
 def test_driver():
     # Safety: these tests erase data, so a remote address such as Aura is refused.

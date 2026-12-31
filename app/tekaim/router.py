@@ -4,9 +4,11 @@ from __future__ import annotations
 import logging
 from functools import lru_cache
 from typing import Literal, Optional
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 from fastapi.routing import APIRoute
 from neo4j.exceptions import DriverError, Neo4jError
 from pydantic import BaseModel, Field
@@ -14,6 +16,7 @@ from pydantic import BaseModel, Field
 from .accounts import AccountError, AccountService, LoginFailed
 from .config import Settings
 from .contributions import Conflict, ContributionService
+from .media import EXTENSIONS, Incoming, LocalFiles
 from .options import as_dict
 from .profiles import NotFound, ProfileService
 from .store import Neo4jStore
@@ -50,6 +53,9 @@ class SafeErrorRoute(APIRoute):
             except (DriverError, Neo4jError) as exc:
                 log.warning("TEKAIM storage unavailable: %s", type(exc).__name__)
                 raise HTTPException(503, "Expert knowledge storage is unavailable. Try again shortly.") from None
+            except OSError as exc:
+                log.error("TEKAIM file storage failed: %s", type(exc).__name__)
+                raise HTTPException(503, "The file could not be stored. Try again shortly.") from None
 
         return safe_handler
 
@@ -285,7 +291,7 @@ class DraftBody(BaseModel):
 
 
 def get_contributions(service: AccountService = Depends(get_service)) -> ContributionService:
-    return ContributionService(service.store)
+    return ContributionService(service.store, LocalFiles(service.settings.media_dir))
 
 
 @router.post("/contributions", status_code=201)
@@ -322,4 +328,63 @@ def delete_contribution(
     contribution_id: str, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
 ):
     service.delete(user, contribution_id)
+    return {"deleted": True}
+
+
+# ── Media ───────────────────────────────────────────────────────────────────
+
+class MediaChange(BaseModel):
+    private: bool
+
+
+@router.post("/contributions/{contribution_id}/media", status_code=201)
+async def upload_media(
+    contribution_id: str, request: Request, stage: str, private: bool = False, people_agreed: bool = False,
+    user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+):
+    """The body is the file itself. The caption is a header so it stays out of server access logs."""
+    caption = unquote(request.headers.get("x-caption", ""))
+    await run_in_threadpool(service.check_upload, user, contribution_id, stage, caption, people_agreed)
+    temporary = service.files.temporary()
+    try:
+        with temporary.open("wb") as output:
+            incoming = Incoming(output)
+            async for chunk in request.stream():
+                incoming.write(chunk)
+        media = await run_in_threadpool(
+            service.add_media, user, contribution_id, temporary, incoming, stage, caption, private
+        )
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {"media": media}
+
+
+@router.get("/media/{media_id}")
+def open_media(
+    media_id: str, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+):
+    media, path = service.open_media(user, media_id)
+    return FileResponse(
+        path, media_type=media["mime"], filename=f"maerii-{media['kind']}.{EXTENSIONS[media['mime']]}",
+        content_disposition_type="attachment" if media["kind"] == "document" else "inline",
+        headers={
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
+
+
+@router.patch("/media/{media_id}")
+def change_media(
+    media_id: str, body: MediaChange,
+    user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+):
+    return {"media": service.set_media_private(user, media_id, body.private)}
+
+
+@router.delete("/media/{media_id}")
+def delete_media(
+    media_id: str, user: dict = Depends(manager), service: ContributionService = Depends(get_contributions),
+):
+    service.delete_media(user, media_id)
     return {"deleted": True}

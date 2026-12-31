@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { sectionProgress, toggle } from "../../utils/tekaim";
 import { Choices, Field, Select } from "./fields";
+import Media from "./Media";
 import { useDraft } from "./useDraft";
 
 const asOptions = (list) => Object.fromEntries(list.map((x) => [x, x]));
@@ -136,10 +137,17 @@ function SaveStatus({ status, error, save, reload }) {
   );
 }
 
-export default function Questionnaire({ contribution, close, reload }) {
+export default function Questionnaire({
+  contribution,
+  options,
+  close,
+  reload,
+}) {
   const { sections } = contribution;
   const [step, setStep] = useState(0);
   const { draft, change, save, status, error } = useDraft(contribution);
+  const [media, setMedia] = useState(contribution.media);
+  const last = sections.length;
   const heading = useRef(null);
   const moved = useRef(false);
   useEffect(() => {
@@ -177,12 +185,29 @@ export default function Questionnaire({ contribution, close, reload }) {
             </button>
           );
         })}
+        <button
+          type="button"
+          className="plain-button"
+          aria-current={step === last ? "step" : undefined}
+          onClick={() => setStep(last)}
+        >
+          Photos and files
+          <span className="tk-hint">{media.length} added</span>
+        </button>
       </nav>
       <section className="section-card tk-card">
         <h3 ref={heading} tabIndex="-1">
-          {section.title}
+          {section ? section.title : "Photos and files"}
         </h3>
-        {section.questions.map((question) => (
+        {!section && (
+          <Media
+            contribution={contribution}
+            media={media}
+            setMedia={setMedia}
+            settings={options.media}
+          />
+        )}
+        {section?.questions.map((question) => (
           <Question
             key={question.id}
             question={question}
@@ -190,24 +215,26 @@ export default function Questionnaire({ contribution, close, reload }) {
             onChange={setAnswer(question.id)}
           />
         ))}
-        <label className="tk-choice tk-agree">
-          <input
-            type="checkbox"
-            checked={draft.restricted_sections.includes(section.id)}
-            onChange={() =>
-              change({
-                restricted_sections: toggle(
-                  draft.restricted_sections,
-                  section.id,
-                ),
-              })
-            }
-          />
-          <span>
-            Keep this section private: only the MAERII team may see it, whatever
-            the consent says.
-          </span>
-        </label>
+        {section && (
+          <label className="tk-choice tk-agree">
+            <input
+              type="checkbox"
+              checked={draft.restricted_sections.includes(section.id)}
+              onChange={() =>
+                change({
+                  restricted_sections: toggle(
+                    draft.restricted_sections,
+                    section.id,
+                  ),
+                })
+              }
+            />
+            <span>
+              Keep this section private: only the MAERII team may see it,
+              whatever the consent says.
+            </span>
+          </label>
+        )}
       </section>
       <SaveStatus status={status} error={error} save={save} reload={reload} />
       <div className="tk-actions">
@@ -220,7 +247,7 @@ export default function Questionnaire({ contribution, close, reload }) {
             Previous
           </button>
         )}
-        {step < sections.length - 1 && (
+        {step < last && (
           <button
             type="button"
             className="market-trigger"

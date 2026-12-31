@@ -99,9 +99,11 @@ def test_only_one_of_several_parallel_saves_wins(login, store):
     if type(store).__name__ == "MemoryStore":
         pytest.skip("Concurrency is a database guarantee")
     draft = start(login("coord"))
-    with ThreadPoolExecutor(6) as pool:
-        results = list(pool.map(lambda i: store.save_draft(draft["contribution_id"], 1, {"answers_json": str(i)}), range(8)))
-    assert sum(bool(r) for r in results) == 1
+    # Many rounds, because a faulty lock only fails now and then.
+    with ThreadPoolExecutor(8) as pool:
+        for revision in range(1, 41):
+            save_once = lambda i: store.save_draft(draft["contribution_id"], revision, {"answers_json": str(i)})
+            assert sum(bool(r) for r in pool.map(save_once, range(8))) == 1
 
 
 @pytest.mark.parametrize("body", [

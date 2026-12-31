@@ -1,6 +1,6 @@
 # Expert Knowledge Module (TEKAIM, in development)
 
-Collects knowledge from tribal experts, with consent and human review. It is off by default. Accounts, expert profiles, consent and the questionnaire with saved drafts are available now under **Expert Knowledge** in the sidebar; uploads, submission and review follow. The consent wording in `app/tekaim/options.py` is a draft and must be approved before real contributors use it.
+Collects knowledge from tribal experts, with consent and human review. It is off by default. Accounts, expert profiles, consent, the questionnaire with saved drafts, and file uploads are available now under **Expert Knowledge** in the sidebar; submission and review follow. The consent wording in `app/tekaim/options.py` is a draft and must be approved before real contributors use it.
 
 Add to the root `.env`, then restart the server:
 
@@ -8,6 +8,10 @@ Add to the root `.env`, then restart the server:
 TEKAIM_ENABLED=true
 TEKAIM_SECURE_COOKIE=false   # must be true when served over HTTPS
 ```
+
+Install the new image package once with `python -m pip install -r requirements.txt`.
+
+Uploaded files are stored in `data/tekaim_media`, not in Neo4j. Set `TEKAIM_MEDIA_DIR` to use another folder. **Back this folder up together with the database**: an Aura snapshot does not include it.
 
 Create the first administrator (prompts for a password; Neo4j must be reachable):
 

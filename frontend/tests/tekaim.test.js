@@ -5,6 +5,8 @@ import {
   consentProblem,
   emptyConsent,
   emptyProfile,
+  fileProblem,
+  formatSize,
   isAnswered,
   profilePayload,
   profileProblem,
@@ -88,4 +90,30 @@ test("section progress", () => {
     answered: 1,
     total: 2,
   });
+});
+test("file checks before upload", () => {
+  const shared = {
+    max_bytes: 2048,
+    max_count: 1,
+    group: ["audio", "document"],
+    label: "files",
+  };
+  const limits = {
+    photo: { ...shared, group: ["photo"] },
+    audio: shared,
+    document: shared,
+  };
+  const file = (type, size = 10) => ({ type, size });
+  assert.equal(fileProblem(file("image/png"), [], limits), "");
+  assert.equal(fileProblem(file("image/png"), [{ kind: "audio" }], limits), "");
+  assert.ok(fileProblem(file("image/png", 0), [], limits));
+  assert.ok(fileProblem(file("image/png", 2049), [], limits));
+  assert.ok(fileProblem(file("application/pdf"), [{ kind: "audio" }], limits));
+  assert.ok(fileProblem(file("application/zip"), [], limits));
+  assert.ok(fileProblem(file(""), [], limits));
+});
+test("file sizes are readable", () => {
+  assert.equal(formatSize(5 * 1024 * 1024), "5 MB");
+  assert.equal(formatSize(2048), "2 KB");
+  assert.equal(formatSize(3), "1 KB");
 });

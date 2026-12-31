@@ -59,7 +59,7 @@
 .tk-field {
   margin: 14px 0;
 }
-.tk-field > label,
+.tk-field > label:not(.tk-choice),
 .tk-field > legend {
   display: block;
   margin-bottom: 6px;
@@ -185,4 +185,28 @@
 .tk-save {
   margin-bottom: 12px;
   color: var(--text-secondary);
+}
+.tk-media {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 16px;
+  margin: 14px 0;
+  list-style: none;
+}
+.tk-media img,
+.tk-media video {
+  display: block;
+  width: 100%;
+  height: 170px;
+  object-fit: contain;
+  background: var(--bg-primary);
+  border-radius: var(--radius-sm);
+}
+.tk-media audio,
+.tk-page progress {
+  width: 100%;
+}
+.tk-media a {
+  display: inline-block;
+  text-decoration: none;
 }

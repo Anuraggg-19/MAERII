@@ -1,6 +1,8 @@
 """Fixed choices and the consent statement shown to contributors."""
 from __future__ import annotations
 
+from .media import LIMITS, STAGES
+
 CONTRIBUTOR_TYPES = {
     "collector": "Collector or gatherer",
     "artisan": "Artisan or handicraft producer",
@@ -56,5 +58,6 @@ def as_dict() -> dict:
     return {
         "contributor_types": CONTRIBUTOR_TYPES, "languages": LANGUAGES, "states": STATES,
         "audiences": AUDIENCES, "attributions": ATTRIBUTIONS, "methods": METHODS,
+        "media": {"limits": LIMITS, "stages": STAGES},
         "consent": {"version": CONSENT_VERSION, "statement": CONSENT_STATEMENT},
     }
