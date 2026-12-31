@@ -236,3 +236,39 @@
   border-color: var(--red);
   background: var(--red-bg);
 }
+.tk-ask textarea {
+  resize: vertical;
+}
+.tk-example {
+  text-align: left;
+}
+.tk-ask .tk-stack {
+  margin-top: 16px;
+}
+.tk-ask-note {
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-bg);
+}
+.tk-ask h4 {
+  margin-bottom: 8px;
+}
+.tk-ask a {
+  color: inherit;
+}
+.tk-statement-item {
+  padding: 10px 14px;
+  border-left: 3px solid var(--blue);
+  background: var(--bg-hover);
+}
+.tk-statement-item.expert {
+  border-color: var(--warm-gold);
+}
+.tk-statement-item .tk-answer {
+  margin: 6px 0;
+}
+.tk-statement-item blockquote {
+  margin: 6px 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--border-light);
+}

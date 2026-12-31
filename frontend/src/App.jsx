@@ -6,6 +6,7 @@ import Overview from "./components/Overview";
 import Products from "./components/Products";
 import Market from "./components/Market";
 import BusinessPlan from "./components/BusinessPlan";
+import AskPanel from "./components/tekaim/AskPanel";
 import TekaimPage from "./components/tekaim/TekaimPage";
 import { tekaimRequest } from "./services/api";
 import Assistant from "./components/assistant/Assistant";
@@ -131,6 +132,7 @@ function Layout() {
                       hidden={w.section !== "overview"}
                       aria-label="Overview"
                     >
+                      {tekaimEnabled && <AskPanel material={detail.material} />}
                       <Overview data={detail} />
                     </section>
                     <section

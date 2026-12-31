@@ -51,7 +51,7 @@ async function main() {
       await page.getByLabel("Password").fill(secret);
       await page.getByRole("button", { name: "Log in" }).click();
     }
-    async function check(page, name) {
+    async function check(page, name, area = ".main-content") {
       // Judge resting colours, not a hover or a fade in progress.
       await page.mouse.move(0, 0);
       await page.evaluate(() =>
@@ -68,9 +68,7 @@ async function main() {
         return main.scrollWidth - main.clientWidth;
       });
       assert.ok(wide <= 1, `${name}: page scrolls sideways by ${wide}px`);
-      const axe = await new AxeBuilder({ page })
-        .include(".main-content")
-        .analyze();
+      const axe = await new AxeBuilder({ page }).include(area).analyze();
       const serious = axe.violations
         .filter((v) => ["serious", "critical"].includes(v.impact))
         .map(
@@ -109,7 +107,8 @@ async function main() {
     await coord.getByText("The contributor understands and agrees").click();
     await coord.getByRole("button", { name: "Save profile" }).click();
     await coord.getByText("Choose who may see this knowledge.").waitFor();
-    await coord.getByLabel("Anyone who uses MAERII").check();
+    await coord.getByLabel("Anyone who uses MAERII", { exact: true }).check();
+    await coord.getByLabel(/AI may use this knowledge/).check();
     await coord.getByLabel("Keep me anonymous").check();
     await coord.getByLabel("The contributor agreed verbally").check();
     await coord
@@ -233,7 +232,9 @@ async function main() {
       .getByLabel("Who buys it, or might buy it?")
       .fill("Sample buyer");
     await coord.getByRole("button", { name: /Rangeeni Lac/ }).click();
-    await coord.getByRole("heading", { name: "Rangeeni Lac" }).waitFor();
+    await coord
+      .getByRole("heading", { name: "Rangeeni Lac", exact: true })
+      .waitFor();
     async function resume(page) {
       await page.goto(url + "#experts");
       await page.reload();
@@ -286,7 +287,9 @@ async function main() {
     const reviewer = await open();
     await login(reviewer, "rev");
     await reviewer.getByText("Nothing here").waitFor();
-    await reviewer.getByRole("button", { name: "Experts", exact: true }).click();
+    await reviewer
+      .getByRole("button", { name: "Experts", exact: true })
+      .click();
     await reviewer.getByRole("button", { name: /Unnamed contributor/ }).click();
     await reviewer.getByText("Sample District").waitFor();
     assert.ok(!(await reviewer.content()).includes("Private Name"));
@@ -322,7 +325,9 @@ async function main() {
 
     // Reviewer returns it with a reason; the contributor sees why and resubmits.
     async function openReview() {
-      await reviewer.getByRole("button", { name: "Experts", exact: true }).click();
+      await reviewer
+        .getByRole("button", { name: "Experts", exact: true })
+        .click();
       await reviewer.getByRole("button", { name: "Reviews" }).click();
       await reviewer
         .getByRole("button", { name: /Mahua Flowers.*Unnamed/ })
@@ -372,6 +377,47 @@ async function main() {
     await coord.getByRole("button", { name: "Start questionnaire" }).click();
     await coord.getByRole("button", { name: "Save and close" }).click();
 
+    // A visitor without a login asks; sources stay apart and gaps are stated.
+    const visitor = await open();
+    async function askExample() {
+      await visitor.goto(url);
+      await visitor
+        .getByRole("button", { name: /Mahua Flowers/ })
+        .first()
+        .click();
+      await visitor
+        .getByRole("button", { name: /traditional methods for collecting/ })
+        .click();
+    }
+    await askExample();
+    await visitor
+      .getByText("The contributor describes a sample way of drying.")
+      .waitFor();
+    await visitor.getByText("Based on 1 verified local account.").waitFor();
+    await visitor
+      .getByText("A contributor who chose to stay anonymous (flowers)")
+      .waitFor();
+    assert.equal(
+      await visitor
+        .getByRole("link", { name: "Sample paper" })
+        .getAttribute("href"),
+      "https://example.org/paper",
+    );
+    await visitor.getByText("Not known yet: no evidence was found.").waitFor();
+    const page = await visitor.content();
+    for (const hidden of [
+      "INVENTED CLAIM",
+      "Private Name",
+      "Sample District",
+      "Sample method",
+    ])
+      assert.ok(!page.includes(hidden), hidden);
+    await visitor.getByText("Based on 1 verified").scrollIntoViewIfNeeded();
+    await check(visitor, "ask", ".tk-ask");
+    await visitor.setViewportSize({ width: 375, height: 740 });
+    await check(visitor, "ask-phone", ".tk-ask");
+    await visitor.setViewportSize({ width: 1280, height: 900 });
+
     // Withdrawal takes effect for the reviewer.
     await coord.getByRole("button", { name: "Withdraw consent" }).click();
     await coord.getByRole("button", { name: "Yes, withdraw" }).click();
@@ -388,9 +434,16 @@ async function main() {
     await reviewer.reload();
     await reviewer.getByText("Nothing here").waitFor();
     await reviewer.getByRole("button", { name: "Verified (0)" }).waitFor();
-    await reviewer.getByRole("button", { name: "Experts", exact: true }).click();
+    await reviewer
+      .getByRole("button", { name: "Experts", exact: true })
+      .click();
     await reviewer.getByRole("button", { name: /Consent withdrawn/ }).click();
     await reviewer.getByText("their details are not shown").waitFor();
+
+    // It also takes effect in answers at once.
+    await askExample();
+    await visitor.getByText("No verified local account is available").waitFor();
+    assert.ok(!(await visitor.content()).includes("sample way of drying"));
 
     // Expert on a phone: goes straight to their own form.
     const phone = await open({ width: 375, height: 740 });
@@ -403,7 +456,9 @@ async function main() {
 
     // The main website still works from here.
     await coord.getByRole("button", { name: /Rangeeni Lac/ }).click();
-    await coord.getByRole("heading", { name: "Rangeeni Lac" }).waitFor();
+    await coord
+      .getByRole("heading", { name: "Rangeeni Lac", exact: true })
+      .waitFor();
     await coord.emulateMedia({ reducedMotion: "reduce" });
     await coord.goto(url + "#experts");
     await coord.evaluate(() => localStorage.setItem("maerii-theme", "light"));

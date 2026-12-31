@@ -45,7 +45,8 @@ function Decision({ review, reload }) {
     <Section title="Your decision">
       <p className="tk-hint">
         Verified means a person has checked this account. It does not make it
-        public: the contributor’s sharing choices still apply.
+        public: the contributor’s sharing choices still apply. Before verifying,
+        check that the answers do not name people or exact places.
       </p>
       <Field
         label="Note to the contributor"

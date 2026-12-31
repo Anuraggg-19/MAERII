@@ -22,6 +22,8 @@ class Settings:
     media_dir: Path = field(default_factory=lambda: Path(
         os.getenv("TEKAIM_MEDIA_DIR") or PROJECT_ROOT / "data" / "tekaim_media"
     ))
+    # AI answers per day, to protect the paid Gemini and Serper accounts.
+    daily_questions: int = field(default_factory=lambda: int(os.getenv("TEKAIM_DAILY_QUESTIONS") or 50))
     session_seconds: int = 12 * 60 * 60
     max_failed_logins: int = 5
     lock_seconds: int = 15 * 60

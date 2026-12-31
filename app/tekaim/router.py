@@ -14,6 +14,7 @@ from neo4j.exceptions import DriverError, Neo4jError
 from pydantic import BaseModel, Field
 
 from .accounts import AccountError, AccountService, LoginFailed
+from .ask import AskService, LimitReached
 from .config import Settings
 from .contributions import Conflict
 from .media import EXTENSIONS, Incoming, LocalFiles
@@ -47,6 +48,8 @@ class SafeErrorRoute(APIRoute):
                 raise HTTPException(404, "Not found") from None
             except Conflict:
                 raise HTTPException(409, "This was changed somewhere else. Open it again to see the latest version") from None
+            except LimitReached:
+                raise HTTPException(429, "Today's limit for AI answers is reached. Please try again tomorrow") from None
             except LoginFailed:
                 raise HTTPException(
                     401, "Incorrect username or password, or too many attempts. Try again later."
@@ -439,3 +442,25 @@ def decide_review(
     user: dict = Depends(reviewer), service: ReviewService = Depends(get_reviews),
 ):
     return service.decide(user, contribution_id, body.action, body.revision, body.note)
+
+
+# ── Questions (open to everyone; only public, permitted knowledge is used) ──
+
+class Question(BaseModel):
+    mfp_id: int
+    question: str = Field(max_length=1000)
+
+
+@lru_cache(maxsize=4)
+def _ask_service(service: AccountService) -> AskService:
+    return AskService(service.store, service.settings.daily_questions)
+
+
+def get_ask(service: AccountService = Depends(get_service)) -> AskService:
+    return _ask_service(service)
+
+
+@router.post("/ask")
+def ask(body: Question, response: Response, service: AskService = Depends(get_ask)):
+    response.headers["Cache-Control"] = "no-store"
+    return service.ask(body.mfp_id, body.question)

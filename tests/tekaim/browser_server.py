@@ -1,4 +1,5 @@
 """The real website on in-memory data, for browser tests. Needs no database, keys or network."""
+import json
 import os
 import sys
 import tempfile
@@ -15,6 +16,7 @@ from app import server
 from app.tekaim.accounts import AccountService
 from app.tekaim.config import Settings
 from app.tekaim.router import get_service
+from app.tekaim import outside
 from tests.tekaim.memory_store import MATERIALS, MemoryStore
 
 service = AccountService(MemoryStore(), Settings(enabled=True))
@@ -23,5 +25,27 @@ server.app.dependency_overrides[get_service] = lambda: service
 materials = [{"mfp_id": i, "name": name, "category": "Forest Produce", "msp": 30, "unit": "kg"} for i, name in MATERIALS.items()]
 server.list_materials = lambda: materials
 server.get_material_detail = lambda i: {"material": next(m for m in materials if m["mfp_id"] == i), "graph": {}}
+
+
+
+def fake_write(prompt):
+    """Stands in for Gemini: quotes the drying account and the web page, plus one invented claim."""
+    sources = json.loads(prompt.rsplit("Sources:\n", 1)[1])
+    drying = next((s for s in sources if s["id"][0] == "E" and "Sample drying" in s["text"]), None)
+    statement = lambda topic, text, key, quote: {"topic": topic, "text": text, "evidence": [{"id": key, "quote": quote}]}
+    result = [
+        statement("preservation", "Dried flowers may be kept in closed bags.", "W1", "kept in closed bags"),
+        statement("collection", "INVENTED CLAIM", "W1", "words that are not there"),
+    ]
+    if drying:
+        result.append(statement("drying", "The contributor describes a sample way of drying.", drying["id"], "Sample drying"))
+    return {"statements": result}
+
+
+# No test ever contacts the real services.
+outside.write = fake_write
+outside.search = lambda query: [
+    {"title": "Sample paper", "link": "https://example.org/paper", "site": "example.org", "text": "Flowers are kept in closed bags."}
+]
 
 uvicorn.run(server.app, host="127.0.0.1", port=int(sys.argv[1]), log_level="warning")

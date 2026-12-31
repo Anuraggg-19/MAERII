@@ -1,6 +1,6 @@
 # Expert Knowledge Module (TEKAIM, in development)
 
-Collects knowledge from tribal experts, with consent and human review. It is off by default. Accounts, expert profiles, consent, the questionnaire with saved drafts, file uploads, submission and review are available now under **Expert Knowledge** in the sidebar; using verified knowledge in answers follows. The consent wording in `app/tekaim/options.py` is a draft and must be approved before real contributors use it.
+Collects knowledge from tribal experts, with consent and human review. It is off by default. Accounts, expert profiles, consent, the questionnaire with saved drafts, file uploads, submission and review are available under **Expert Knowledge** in the sidebar. Every material page also has an **Ask** box. The consent wording in `app/tekaim/options.py` is a draft and must be approved before real contributors use it.
 
 Add to the root `.env`, then restart the server:
 
@@ -53,3 +53,13 @@ Run this on the computer that has your `.env` and `data/` folder. It only reads,
 ```bash
 python scripts/check_live.py
 ```
+
+## How answers work
+
+1. `evidence.py` selects accounts that are verified, public, and whose contributor allowed AI use after being told about the outside service. It checks this for every question.
+2. `outside.py` searches Serper by material and topic only, and asks Gemini to write. It needs `SERPER_API_KEY` and `GEMINI_API_KEY`; there is no fallback to another company.
+3. `ask.py` drops any statement whose quote is not found word for word in its source, that adds numbers, mixes the two kinds of source, or turns one person's experience into a general practice. If nothing usable remains, the sources' own words are shown.
+
+`TEKAIM_DAILY_QUESTIONS` (default 50) limits paid calls per day. The count is kept in memory and restarts with the server.
+
+All permitted passages for the material are sent, so no embedding index is needed yet. Add one when a material has more than 60 passages (`MAX_PASSAGES`).
